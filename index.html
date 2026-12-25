@@ -27,9 +27,9 @@
 <section class="page" id="training"><div class="eyebrow">Flight academy</div><h1>Learn to fly</h1><p class="pageintro">Practice the fundamentals, then challenge yourself with difficult conditions. These are entertainment scenarios, not certified flight instruction.</p><div class="cards" id="missions"></div></section>
 <section class="page" id="keys"><div class="eyebrow">Pilot reference</div><h1>Computer & mouse controls</h1><p class="pageintro">PC keyboard, mouse yoke and interactive cockpit. Hold flight controls for continuous input, then release to center. Use 0 to increase throttle, 9 to decrease and E to start the engine.</p><div class="keys" id="keyList"></div><div class="panel" style="margin-top:14px"><h2 class="title">Mouse yoke</h2><p class="lesson">Click the scenery or Mouse yoke button. Move left/right to bank, down to pitch up and up to pitch down. Scroll to adjust throttle. Press Esc or toggle Mouse yoke to release. Right-click the scenery to center your yoke. Keyboard inputs override the corresponding mouse axes.</p></div></section>
 <footer class="foot">SKYLINE FLIGHT · <a style="color:#a5c9de" href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md" target="_blank" rel="noopener">Mapzen/Terrarium elevation and source credits</a> · Airport layout features: <a style="color:#a5c9de" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a> · Runways: OurAirports (public domain) · Imagery: <a style="color:#a5c9de" href="https://www.usgs.gov/programs/national-geospatial-program" target="_blank" rel="noopener">USGS National Geospatial Program</a>; <a style="color:#a5c9de" href="https://s2maps.eu/" target="_blank" rel="noopener">Sentinel-2 cloudless</a> by <a style="color:#a5c9de" href="https://maps.eox.at/" target="_blank" rel="noopener">EOX IT Services GmbH</a> (Contains modified Copernicus Sentinel data 2016, <a style="color:#a5c9de" href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>) · Not for real-world flight navigation or training</footer>
-<script src="runways.js"></script>
-<script src="geo.js"></script>
-<script src="world.js"></script>
+<script src="runways.js?v=3.0.1"></script>
+<script src="geo.js?v=3.0.1"></script>
+<script src="world.js?v=3.0.1"></script>
 <script>
 'use strict';
 const $=id=>document.getElementById(id), clamp=(n,a,b)=>Math.max(a,Math.min(b,n)), rad=Math.PI/180, nm=6076.12, wrap=a=>(a%360+360)%360, diff=(a,b)=>((a-b+540)%360)-180, mix=(a,b,t)=>a+(b-a)*t;
