@@ -758,7 +758,7 @@ function create(canvas){
  const world=program(vert,frag),sky=program(skyvert,skyfrag),imagery=program(imageVert,imageFrag);
  const aniso=gl.getExtension('EXT_texture_filter_anisotropic')||gl.getExtension('WEBKIT_EXT_texture_filter_anisotropic'),filterLevel=aniso?Math.min(8,gl.getParameter(aniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT)):1;
  const buffers={stand:gl.createBuffer(),people:gl.createBuffer(),rotors:gl.createBuffer(),city:gl.createBuffer(),cars:gl.createBuffer(),levers:gl.createBuffer(),cabin:gl.createBuffer(),terrain:gl.createBuffer(),airport:gl.createBuffer(),lights:gl.createBuffer(),plane:gl.createBuffer(),sky:gl.createBuffer()};
- let counts={},terrainKey='',routeKey='',airplane={},airportCenter=null,tileCache=new Map(),tileQueue=[],activeLoads=0,tileGeneration=0,imageryRoute='',lastTileSet=[],lastImageryKey='',imageryStatus='',demVersion=0;
+ let counts={},terrainKey='',routeKey='',airplane={},airportCenter=null,tileCache=new Map(),tileQueue=[],activeLoads=0,tileGeneration=0,lastTileSet=[],lastImageryKey='',imageryStatus='',demVersion=0;
  gl.bindBuffer(gl.ARRAY_BUFFER,buffers.sky);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);
  const uniforms={};function u(prog,name){let k=(prog===world?'w':prog===sky?'s':'i')+name;return uniforms[k]??(uniforms[k]=gl.getUniformLocation(prog,name))}
  function vec(prog,n,v){gl.uniform3fv(u(prog,n),v)}function f(prog,n,v){gl.uniform1f(u(prog,n),v)}
@@ -766,19 +766,109 @@ function create(canvas){
  function draw(name,mode=gl.TRIANGLES){gl.bindBuffer(gl.ARRAY_BUFFER,buffers[name]);for(let [n,size,off] of [['pos',3,0],['norm',3,12],['rgb',3,24],['mat',1,36]]){let loc=gl.getAttribLocation(world,n);gl.enableVertexAttribArray(loc);gl.vertexAttribPointer(loc,size,gl.FLOAT,false,40,off)}gl.drawArrays(mode,0,counts[name]||0)}
  function disposeTile(v){if(v.buffer)gl.deleteBuffer(v.buffer);if(v.texture)gl.deleteTexture(v.texture)}
  function imageryMesh(entry,route,terrain){let geo=window.SkylineGeo,out=[],n=entry.span?58:entry.zoom<11?36:entry.zoom<14?26:12,lift=entry.span?-25:entry.zoom*.13;function point(u,v){let [lat,lon]=geo.tileGeo(entry.rawX+u*(entry.span||1),entry.y+v*(entry.span||1),entry.zoom),p=geo.project(lat,lon,route.a);if(entry.stop)p=[p[0]+entry.stop.dx,p[1]+entry.stop.dz];else if(entry.arrival)p=route.short.toLocal(...p);return[p[0],terrain(p[0],p[1])+lift-2,p[1],u,v]}const grid=Array.from({length:n+1},(_,i)=>Array.from({length:n+1},(_,j)=>point(i/n,j/n)));for(let i=0;i<n;i++)for(let j=0;j<n;j++){let a=grid[i][j],b=grid[i+1][j],c=grid[i+1][j+1],d=grid[i][j+1];out.push(...a,...c,...b,...a,...d,...c)}entry.buffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,entry.buffer);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(out),gl.STATIC_DRAW);entry.count=out.length/5}
- function pumpTiles(){while(activeLoads<4&&tileQueue.length){let e=tileQueue.shift();if(e.generation!==tileGeneration||e.status!=='queued')continue;e.status='loading';activeLoads++;let im=new Image();im.crossOrigin='anonymous';im.onload=()=>{activeLoads--;if(e.generation===tileGeneration){try{if(!usablePhoto(im))throw Error('No imagery');e.texture=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,e.texture);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,im);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);if((im.width&(im.width-1))===0&&(im.height&(im.height-1))===0){gl.generateMipmap(gl.TEXTURE_2D);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);if(aniso)gl.texParameterf(gl.TEXTURE_2D,aniso.TEXTURE_MAX_ANISOTROPY_EXT,filterLevel)}e.status='ready'}catch(err){e.status='error'}}pumpTiles()};im.onerror=()=>{activeLoads--;e.status='error';pumpTiles()};im.src=e.url}}
+ function pumpTiles(){while(activeLoads<6&&tileQueue.length){let e=tileQueue.shift();if(e.generation!==tileGeneration||e.status!=='queued')continue;e.status='loading';activeLoads++;let im=new Image(),timer,finished=false
+ function release(){
+ if(finished)return false
+ finished=true;activeLoads--
+ if(timer)clearTimeout(timer)
+ im.onload=im.onerror=null
+ return true
+ }
+ im.crossOrigin='anonymous'
+ im.onload=()=>{if(!release())return;if(e.generation===tileGeneration){try{if(!usablePhoto(im))throw Error('No imagery');e.texture=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,e.texture);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,im);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);if((im.width&(im.width-1))===0&&(im.height&(im.height-1))===0){gl.generateMipmap(gl.TEXTURE_2D);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);if(aniso)gl.texParameterf(gl.TEXTURE_2D,aniso.TEXTURE_MAX_ANISOTROPY_EXT,filterLevel)}e.status='ready'}catch(err){e.status='error';e.retryAt=performance.now()+12000}}pumpTiles()};im.onerror=()=>{if(!release())return;e.status='error';e.retryAt=performance.now()+12000;pumpTiles()}
+ if(typeof setTimeout==='function')timer=setTimeout(im.onerror,9500)
+ im.src=e.url}}
+ let tileRoute=null,refreshAt=0
  function updateTiles(s,route,terrain){
- let geo=window.SkylineGeo;if(!geo)return [];let id=route.a[0]+'-'+route.b[0]+':'+(route.short?.length||0);if(imageryRoute!==id){for(let v of tileCache.values())disposeTile(v);tileCache.clear();tileQueue=[];tileGeneration++;imageryRoute=id;lastImageryKey=''}
- const {stop,arrival:localArrival,lat:localLat,lon:localLon}=locationAt(route,s)
- let zones=[localArrival]
- let sets=zones.map(arrival=>{
- let lat=localLat,lon=localLon,us=lat>=24&&lat<=50&&lon>=-125&&lon<=-66,agl=Math.max(0,s.alt-terrain(s.x,s.z)),fr=lat>48&&lat<49.6&&lon>1&&lon<3.7,top=fr?17:us?16:14,levels=agl>16000?[9,11,13]:agl>6500?[10,12,14]:agl>2500?[10,13,Math.min(15,top)]:[10,13,top];if(fr&&agl<4500)levels=[10,13,15,17];if(!us&&!fr)levels=levels.map(x=>Math.min(14,x));
- return {arrival,lat,lon,levels:stop?[12,15]:levels}})
- let key=(stop?.name||zones[0])+":"+sets.map(({levels,lat,lon})=>levels.join(",")+":"+levels.map(z=>geo.mercator(lat,lon,z).map(Math.floor).join(',')).join(':')).join('|')+':'+id;
- if(key===lastImageryKey)return lastTileSet;lastImageryKey=key;const needed=[];
- for(let {arrival,lat,lon,levels} of sets)for(let z of [...new Set(levels)]){let [px,py]=geo.mercator(lat,lon,z),cx=Math.floor(px),cy=Math.floor(py),n=2**z,r=stop?1:z===levels.at(-1)||z===13?2:1;
- for(let dy=-r;dy<=r;dy++)for(let dx=-r;dx<=r;dx++){let rawX=cx+dx,y=cy+dy,x=((rawX%n)+n)%n;if(y<0||y>=n)continue;let loc=geo.tileGeo(x+.5,y+.5,z),src=geo.tileSource(loc[0],loc[1],z,x,y);if(loc[0]>48&&loc[0]<49.6&&loc[1]>1&&loc[1]<3.7&&z>=15)src={id:'IGN',url:'https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=ORTHOIMAGERY.ORTHOPHOTOS&STYLE=normal&FORMAT=image/jpeg&TILEMATRIXSET=PM&TILEMATRIX='+z+'&TILEROW='+y+'&TILECOL='+x};if(src.id==='SENTINEL'&&z>14)continue;let k=(stop?.name||arrival)+':'+src.id+':'+z+':'+rawX+':'+y,entry=tileCache.get(k);if(!entry){entry={...src,arrival,stop,key:k,zoom:z,rawX,y,status:'queued',generation:tileGeneration};imageryMesh(entry,route,terrain);tileCache.set(k,entry);tileQueue.push(entry)}entry.priority=Math.hypot(dx+.5+cx-px-.75*sin(s.hdg*R),dy+.5+cy-py+.75*cos(s.hdg*R))+(levels.at(-1)-z)*.14;entry.used=performance.now();needed.push(entry)}}
- let required=new Set(needed.map(v=>v.key));tileQueue=tileQueue.filter(e=>{if(required.has(e.key))return true;disposeTile(e);tileCache.delete(e.key);return false});let old=[...tileCache.values()].filter(v=>!required.has(v.key)&&v.status!=='loading').sort((a,b)=>a.used-b.used);while(tileCache.size>110&&old.length){let e=old.shift();disposeTile(e);tileCache.delete(e.key)}tileQueue.sort((a,b)=>a.priority-b.priority);pumpTiles();lastTileSet=needed;return needed
+ const geo=window.SkylineGeo
+ if(!geo)return []
+ if(tileRoute!==route){
+ for(const v of tileCache.values())disposeTile(v)
+ tileCache.clear();tileQueue=[];tileGeneration++;tileRoute=route;lastImageryKey=''
+ }
+ const here=locationAt(route,s),course=(Number.isFinite(s.track)&&s.gs>4?s.track:s.hdg)*R
+ const speed=Math.max(0,s.gs||s.spd||0)*1.688*clamp(s.scale||1,1,4)
+ const agl=Math.max(0,s.alt-terrain(s.x,s.z))
+ function zone(p){return p.stop?.name??String(p.arrival)}
+ function detail(p){
+ const fr=p.lat>48&&p.lat<49.6&&p.lon>1&&p.lon<3.7
+ const us=p.lat>=24&&p.lat<=50&&p.lon>=-125&&p.lon<=-66
+ return agl>16000?13:agl>6500?14:Math.min(agl>2500?15:17,fr?17:us?16:14)
+ }
+ const top=detail(here),[px,py]=geo.mercator(here.lat,here.lon,top)
+ const now=performance.now()
+ const key=[zone(here),top,Math.floor(px*2),Math.floor(py*2),Math.round(course*12),Math.round(speed/65),Math.floor(agl/1000)].join('|')
+ if(key===lastImageryKey&&now<refreshAt)return lastTileSet
+ lastImageryKey=key;refreshAt=now+1800
+ const wanted=new Map(),visible=[]
+ function add(p,z,x,y,priority){
+ const n=2**z,rawX=x
+ if(y<0||y>=n)return
+ x=((x%n)+n)%n
+ const k=zone(p)+':'+z+':'+rawX+':'+y
+ if(wanted.has(k)){
+ const e=wanted.get(k);e.priority=Math.min(e.priority,priority);return
+ }
+ let e=tileCache.get(k)
+ if(!e){
+ const [lat,lon]=geo.tileGeo(x+.5,y+.5,z)
+ let src=geo.tileSource(lat,lon,z,x,y)
+ if(lat>48&&lat<49.6&&lon>1&&lon<3.7&&z>=15)src={id:'IGN',url:'https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=ORTHOIMAGERY.ORTHOPHOTOS&STYLE=normal&FORMAT=image/jpeg&TILEMATRIXSET=PM&TILEMATRIX='+z+'&TILEROW='+y+'&TILECOL='+x}
+ if(src.id==='SENTINEL'&&z>14)return
+ e={...src,arrival:p.arrival,stop:p.stop,key:k,zoom:z,rawX,y,status:'queued',generation:tileGeneration}
+ tileCache.set(k,e)
+ }else if(e.status==='error'&&now>=e.retryAt){
+ e.status='queued'
+ }
+ e.priority=priority;e.used=now
+ wanted.set(k,e)
+ if(zone(p)===zone(here))visible.push(e)
+ }
+ function square(p,z,r,bias){
+ const [u,v]=geo.mercator(p.lat,p.lon,z)
+ for(let j=-r;j<=r;j++)for(let i=-r;i<=r;i++){
+ const x=Math.floor(u)+i,y=Math.floor(v)+j
+ add(p,z,x,y,bias+Math.hypot(x+.5-u,y+.5-v))
+ }
+ }
+ const heading=course-(here.arrival?(route.short?.rotation||0)*R:0)
+ const east=sin(heading),south=-cos(heading)
+ const feet=131479714*cos(here.lat*R)/2**top
+ const lead=clamp(Math.ceil(speed*16/feet),3,7)
+ const base=top>14?13:top-2
+ square(here,top,2,0)
+ square(here,base,2,.28)
+ square(here,base-3,1,.86)
+ if(top-base>2)square(here,top-1,1,.35)
+ for(let j=-lead-2;j<=lead+2;j++)for(let i=-lead-2;i<=lead+2;i++){
+ const x=Math.floor(px)+i,y=Math.floor(py)+j,dx=x+.5-px,dy=y+.5-py
+ const ahead=dx*east+dy*south,side=Math.abs(dx*south-dy*east)
+ if(ahead<0||ahead>lead+1||side>1.95)continue
+ add(here,top,x,y,.16+ahead*.38+side*.78)
+ if(top-base>2)add(here,top-1,Math.floor(x/2),Math.floor(y/2),.48+ahead*.29+side*.57)
+ }
+ if(route.short&&speed>0){
+ let next=''
+ for(let sec=1;sec<=16;sec++){
+ const d=speed*sec,p=locationAt(route,{x:s.x+sin(course)*d,z:s.z+cos(course)*d})
+ if(zone(p)===zone(here))continue
+ if(next&&zone(p)!==next)break
+ if(!next){
+ next=zone(p)
+ const z=detail(p)
+ square(p,z,1,.84+sec*.086)
+ square(p,z>14?13:z-2,1,1.11+sec*.086)
+ }
+ if(sec%3===0)square(p,detail(p),1,1.4+sec*.083)
+ }
+ }
+ for(const e of tileQueue)if(!wanted.has(e.key))tileCache.delete(e.key)
+ tileQueue=Array.from(wanted.values()).filter(e=>e.status==='queued').sort((a,b)=>a.priority-b.priority)
+ const old=Array.from(tileCache.values()).filter(e=>!wanted.has(e.key)&&e.status!=='loading').sort((a,b)=>a.used-b.used)
+ while(tileCache.size>144&&old.length){const e=old.shift();disposeTile(e);tileCache.delete(e.key)}
+ lastTileSet=visible
+ pumpTiles()
+ return visible
  }
  let underlay=null
  function drawImagery(s,route,terrain,uniform,scalar){
@@ -793,6 +883,7 @@ function create(canvas){
  imageryMesh(underlay,route,terrain)
  }
  let entries=updateTiles(s,route,terrain),ready=entries.filter(v=>v.status==='ready').sort((a,b)=>a.zoom-b.zoom)
+ for(const e of ready)if(!e.buffer)imageryMesh(e,route,terrain)
  if(base)ready.unshift(underlay)
  if(ready.length){gl.useProgram(imagery);for(let [n,v] of Object.entries(uniform))vec(imagery,n,v);for(let [n,v] of Object.entries(scalar))f(imagery,n,v);gl.uniform1i(u(imagery,'tile'),0);gl.activeTexture(gl.TEXTURE0);gl.enable(gl.POLYGON_OFFSET_FILL);for(let e of ready){gl.polygonOffset(0,-1);gl.bindTexture(gl.TEXTURE_2D,e.texture);gl.bindBuffer(gl.ARRAY_BUFFER,e.buffer);let p=gl.getAttribLocation(imagery,'pos'),t=gl.getAttribLocation(imagery,'uv');gl.enableVertexAttribArray(p);gl.enableVertexAttribArray(t);gl.vertexAttribPointer(p,3,gl.FLOAT,false,20,0);gl.vertexAttribPointer(t,2,gl.FLOAT,false,20,12);gl.drawArrays(gl.TRIANGLES,0,e.count);gl.disableVertexAttribArray(p);gl.disableVertexAttribArray(t)}gl.disable(gl.POLYGON_OFFSET_FILL)}
  let credits=new Set(base?.sources||[])
@@ -1516,8 +1607,7 @@ function monument(m,kind,x,y,z,h,code){
  if(ver!==null)demVersion=ver
  for(let e of tileCache.values()){
  if(e.stop?.name!==local.stop?.name||e.arrival!==local.arrival)continue
- if(e.buffer)gl.deleteBuffer(e.buffer)
- imageryMesh(e,route,terrain)
+ if(e.buffer){gl.deleteBuffer(e.buffer);e.buffer=null}
  }
  }
  preparePhotos(route,s)
@@ -1555,6 +1645,7 @@ function monument(m,kind,x,y,z,h,code){
  if(s.ramp){
  f(world,'sceneryFade',1);f(world,'lightsOn',0)
  vec(world,'shadowPos',[0,0,size[0]]);vec(world,'shadowAxis',[0,1,size[1]])
+ updateTiles(s,route,terrain)
  drawRamp(type,s.ramp)
  return
  }
