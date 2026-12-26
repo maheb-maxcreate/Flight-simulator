@@ -908,7 +908,7 @@ function create(canvas){
  let surface,frameData,depthBuffer,planeCache={}
  function addStrip(job,z,img,x,y,a,b,c,d,e){
  const {scale,origin}=job.chart
- const unit=Math.max(3,Math.ceil((job.route.short.length+22000)/31000))
+ const unit=Math.max(1.5,Math.ceil((job.route.short.length+22000)/31000*2)/2)
  const start=Math.floor(Math.max(-6000,z.limits[0]-540)/unit)
  const end=Math.ceil(Math.min(job.route.short.length+14000,z.limits[1]+540)/unit)
  if(!z.strip){
@@ -919,7 +919,12 @@ function create(canvas){
  const {pen}=z.strip,k=scale/unit
  pen.setTransform((a-x)*k,(b-y)*k,(c-x)*k,(d-y)*k,512+(x-512)*k,end+(y-origin)*k)
  pen.globalCompositeOperation=e.zoom>=z.top?'source-over':'destination-over'
+ if(e.zoom===18){
+ pen.globalAlpha=.85
+ pen.filter='brightness(117%) saturate(92%)'
+ }
  pen.drawImage(img,-.00045,-.00045,1.0009,1.0009)
+ if(e.zoom===18){pen.filter='none';pen.globalAlpha=1}
  }
  function blendColor(a,b,k){
  const r=0xff00ff,g=0xff00
@@ -936,11 +941,13 @@ function create(canvas){
  const offset=(top-end)*1024
  const overlap=Math.max(0,Math.ceil((z.limits[0]+540)/unit)-start)
  const n=(map.height-overlap)*1024
+ const wave=new Float32Array(1024)
+ for(let i=0;i<1024;i++)wave[i]=(84*sin(i*.018)+30*sin(i*.069))/unit
  data.set(pixels.subarray(0,n),offset)
  for(let j=n;j<pixels.length;j++){
  const k=j+offset
  if(!pixels[j])continue
- const t=clamp(((pixels.length-j)/1024+28*sin(j%1024*.018)+10*sin(j%1024*.069))/overlap,0,1)
+ const t=clamp(((pixels.length-j)/1024+wave[j%1024])/overlap,0,1)
  data[k]=data[k]?blendColor(data[k],pixels[j],Math.round(t*t*(3-2*t)*256)):pixels[j]
  }
  map.width=1;z.strip=null
@@ -971,13 +978,18 @@ function create(canvas){
  const X=side([eye[0]-q.ox,0,eye[2]-q.oz]),Y=q.station(eye[0],eye[2]),H=Math.max(2,eye[1]-q.base)
  const rx=side(right),ry=along(right),ux=side(up),uy=along(up),fx=side(forward)*f,fy=along(forward)*f
  const chart=pack.chart,far=atlas.far,tex=atlas.data,unit=atlas.unit
- const nearTop=atlas.top,farTop=chart.origin,step=chart.scale
+ const nearTop=atlas.top,farTop=chart.origin,step=chart.scale,nearEnd=tex.length/1024-1,farEnd=far.length/1024-1
  const haze=0xffe9dcd0
  for(let row=0;row<h;row++){
  const v=cy-row,dx=fx+ux*v,dy=fy+uy*v,dz=-forward[1]*f-up[1]*v
  let i=row*w
- for(let col=0;col<w;col+=16){
- const u=col-cx,N=Math.min(w-col,16),den=dz-u*right[1]
+ if(dz+Math.abs(right[1])*cx<=H*f/25000){
+ out.fill(blendColor(haze,0xffbe692c,clamp(-dz*400/f,0,256)|0),i,i+w)
+ continue
+ }
+ const block=right[1]===0?w:16
+ for(let col=0;col<w;col+=block){
+ const u=col-cx,N=Math.min(w-col,block),den=dz-u*right[1]
  if(den<=H*f/25000){
  const sky=blendColor(haze,0xffbe692c,clamp(-den*400/f,0,256)|0)
  out.fill(sky,i,i+N);i+=N;continue
@@ -986,14 +998,17 @@ function create(canvas){
  let x=X+(dx+rx*u)*r,y=Y+(dy+ry*u)*r
  const sx=(X+(dx+rx*(u+N))*t-x)/N,sy=(Y+(dy+ry*(u+N))*t-y)/N
  const fog=clamp((r*f-900)*.013,0,256)|0
- for(let j=0;j<N;j++,i++,x+=sx,y+=sy){
- const a=512+x/unit,b=nearTop-y/unit
+ if(fog===256){out.fill(haze,i,i+N);i+=N;continue}
+ const end=i+N
+ const du=sx/unit,dv=-sy/unit
+ let a=512+x/unit,b=nearTop-y/unit
+ for(;i<end;i++,a+=du,b+=dv){
  let color=0
- if(a>=0&&a<1023&&b>=0&&b<tex.length/1024-1)color=samplePhoto(tex,a,b)
- if(!color||a<40||a>983||b<40||b>tex.length/1024-41){
- const U=512+x/step,V=farTop-y/step
- const other=U>=0&&U<1023&&V>=0&&V<far.length/1024-1?samplePhoto(far,U,V)||haze:haze
- color=color?blendColor(other,color,clamp(Math.min(a,1023-a,b,tex.length/1024-1-b)*6.4,0,256)|0):other
+ if(a>=0&&a<1023&&b>=0&&b<nearEnd)color=samplePhoto(tex,a,b)
+ if(!color||a<140||a>883||b<40||b>nearEnd-40){
+ const U=512+(a-512)*unit/step,V=farTop-(nearTop-b)*unit/step
+ const other=U>=0&&U<1023&&V>=0&&V<farEnd?samplePhoto(far,U,V)||haze:haze
+ color=color?blendColor(other,color,clamp(Math.min(a,1023-a,b*4,(nearEnd-b)*4)*1.83,0,256)|0):other
  }
  out[i]=fog?blendColor(color,haze,fog):color
  }
@@ -1026,6 +1041,11 @@ function create(canvas){
  const paint=side<half&&(side>half-2||side<1.8&&along>400&&along%200<120||along>35&&along<170&&side>5&&side%12<6||along>900&&along<1050&&side>half*.4&&side<half*.72)
  const grain=((Math.floor(side*5)*1759^Math.floor(along*5)*3793)&15)-7
  out[i]=paint?0xffd5d9d8:color+65537*grain+256*grain
+ }else if(mat===3&&z>.00042){
+ const x=i-y*w-cx
+ const level=H+(up[1]*(cy-y)+forward[1]*f+right[1]*x)/(z*f)
+ const bay=(x/(z*f)+X)*.11
+ out[i]=level>6&&level%12>5&&bay-Math.floor(bay)>.24?blendColor(color,0xff694835,122):color
  }else out[i]=color
  }
  }
@@ -1052,8 +1072,8 @@ function create(canvas){
  const mat=data[k+9]
  const dist=Math.max(T[2],T[5],T[8])
  let light=mat<0?1:.62+.41*Math.max(0,data[k+3]*.62+data[k+4]*.68-data[k+5]*.39)
- let color=mat===-1?0xff44403e:mat===-2?0xffdededd:0xff000000|Math.min(255,data[k+6]*light*255)|(Math.min(255,data[k+7]*light*255)<<8)|(Math.min(255,data[k+8]*light*255)<<16)
- if(!plane&&dist>900)color=blendColor(color,haze,Math.min(215,(dist-900)*.026)|0)
+ let color=mat===-1?0xff494642:mat===-2?0xffdededd:0xff000000|Math.min(255,data[k+6]*light*255)|(Math.min(255,data[k+7]*light*255)<<8)|(Math.min(255,data[k+8]*light*255)<<16)
+ if(!plane&&mat>=0&&dist>900)color=blendColor(color,haze,Math.min(215,(dist-900)*.026)|0)
  if(T[2]<1||T[5]<1||T[8]<1){
  const P=[]
  for(let j=0;j<9;j+=3){
@@ -1392,6 +1412,7 @@ function create(canvas){
  pen.restore()
  }
  function clearPack(){
+ if(surface){surface.hidden=true;surface.style.display='none'}
  if(!pack)return
  pack.cancelled=true
  for(const z of pack.zones){
@@ -1568,7 +1589,8 @@ function create(canvas){
  const tex=gl.createTexture()
  if(!tex)throw Error('Unable to allocate scenery texture')
  gl.bindTexture(gl.TEXTURE_2D,tex)
- gl.texImage2D(gl.TEXTURE_2D,0,gl.RGB,gl.RGB,gl.UNSIGNED_SHORT_5_6_5,e.zoom>=16?enhance(img):img)
+ const filtered=e.zoom>=16?enhance(img):img
+ gl.texImage2D(gl.TEXTURE_2D,0,gl.RGB,gl.RGB,gl.UNSIGNED_SHORT_5_6_5,filtered)
  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR)
  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE)
  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE)
@@ -1580,8 +1602,9 @@ function create(canvas){
  e.texture=tex;e.status='ready'
  if(job.chart&&e.zoom>=12){
  try{
- chartTile(job,e,img)
- for(const t of copies)chartTile(job,t,img)
+ const picture=filtered
+ chartTile(job,e,picture)
+ for(const t of copies)chartTile(job,t,picture)
  }catch(error){console.warn('Aerial atlas unavailable',error);job.chart=null}
  }
  }
@@ -1752,7 +1775,7 @@ function create(canvas){
  gl.activeTexture(gl.TEXTURE0);bound=id
  }
  if(scene&&aniso&&e.zoom>=16){
- const quality=s.sharp||smoothed<55?filterLevel:Math.min(2,filterLevel)
+ const quality=s.sharp||smoothed<55?filterLevel:Math.min(4,filterLevel)
  if(e.filter!==quality){
  gl.bindTexture(gl.TEXTURE_2D,e.texture)
  gl.texParameterf(gl.TEXTURE_2D,aniso.TEXTURE_MAX_ANISOTROPY_EXT,quality)
@@ -2681,7 +2704,10 @@ function monument(m,kind,x,y,z,h,code){
  }
  else if(smoothed<21&&resolution<.98)resolution=Math.min(1,resolution+.025)}
  lastDraw=s.paused?0:stamp
- if(scene&&pack.atlas?.far&&smoothed>38&&!s.sharp)pack.cpu=true
+ if(scene&&pack.atlas?.far&&!s.sharp&&!s.paused&&camera===1){
+ pack.lag=smoothed>38?(pack.lag||0)+1:0
+ if(pack.lag>=3)pack.cpu=true
+ }
  const fast=scene&&(slowGPU||pack.cpu)&&pack.atlas?.far&&!s.sharp&&camera===1&&['clear','crosswind'].includes(s.weather)
  const w=canvas.clientWidth,h=canvas.clientHeight,d=fast?1:s.sharp?Math.min(Math.max(window.devicePixelRatio||1,1.2),2,Math.max(1,2560/w)):Math.min(window.devicePixelRatio||1,1.6,Math.max(1,1700/w))*resolution;if(w<3||h<3)return;if(canvas.width!==Math.round(w*d)||canvas.height!==Math.round(h*d)){canvas.width=Math.round(w*d);canvas.height=Math.round(h*d)}gl.viewport(0,0,canvas.width,canvas.height);
 
