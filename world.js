@@ -45,6 +45,7 @@ float shade(vec2 p){
  return 1.-.48*(1.-smoothstep(.72,1.08,d));
 }
 uniform vec3 fog;
+uniform sampler2D panel;
 uniform float ambient;
 uniform float visibility;
 uniform float night;
@@ -54,6 +55,8 @@ uniform vec3 forward;
 float h(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
 float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y);}
 void main(){
+ if(material>8.5){gl_FragColor=vec4(color,1.);return;}
+ if(material>7.5){gl_FragColor=vec4(texture2D(panel,color.xy).rgb,1.);return;}
  if(material>5.5&&material<6.5){vec2 d=gl_PointCoord-0.5;float r=length(d)*2.0;if(r>1.0)discard;float a=(1.0-r)*(1.0-r);gl_FragColor=vec4(mix(vec3(1.0,.015,.045),vec3(1.0,.37,.40),pow(1.0-r,6.0)),a);return;}
  vec3 c=color;
  float s=max(dot(normalize(vn),sun),0.0);
@@ -75,9 +78,9 @@ void main(){
  else if(material>2.5&&material<3.5){
   vec2 uv=abs(vn.z)>.5?vpos.xy:vpos.zy;
   vec2 win=fract(uv/vec2(18.,15.));
-  float w=step(.20,win.x)*step(win.x,.77)*step(.24,win.y)*step(win.y,.72)*step(.5,abs(vn.z)+abs(vn.x));
+  float w=step(.12,win.x)*step(win.x,.88)*step(.24,win.y)*step(win.y,.72)*step(.5,abs(vn.z)+abs(vn.x));
   vec3 glass=mix(vec3(.09,.16,.22),vec3(.90,.66,.29),night*step(.58,h(floor(uv/vec2(18.,15.)))));
-  c=mix(c,glass,w*.88);
+  glass+=vec3(.13,.2,.27)*max(0.,1.-night)*(.4+.6*abs(vn.x));c=mix(c,glass,w*.82);
  }else if(material>3.5&&material<4.5){c*=.75+n(vpos.xz*.06)*.4;}
  float light=ambient+s*(1.0-ambient)*.96;
  c*=light;
@@ -254,7 +257,7 @@ function create(canvas){
  const program=(v,f)=>{let p=gl.createProgram();gl.attachShader(p,compile(gl.VERTEX_SHADER,v));gl.attachShader(p,compile(gl.FRAGMENT_SHADER,f));gl.linkProgram(p);if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(p));return p};
  const world=program(vert,frag),sky=program(skyvert,skyfrag),imagery=program(imageVert,imageFrag);
  const aniso=gl.getExtension('EXT_texture_filter_anisotropic')||gl.getExtension('WEBKIT_EXT_texture_filter_anisotropic'),filterLevel=aniso?Math.min(8,gl.getParameter(aniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT)):1;
- const buffers={terrain:gl.createBuffer(),airport:gl.createBuffer(),lights:gl.createBuffer(),plane:gl.createBuffer(),sky:gl.createBuffer()};
+ const buffers={city:gl.createBuffer(),cars:gl.createBuffer(),levers:gl.createBuffer(),cabin:gl.createBuffer(),terrain:gl.createBuffer(),airport:gl.createBuffer(),lights:gl.createBuffer(),plane:gl.createBuffer(),sky:gl.createBuffer()};
  let counts={},terrainKey='',routeKey='',airplane={},airportCenter=null,tileCache=new Map(),tileQueue=[],activeLoads=0,tileGeneration=0,imageryRoute='',lastTileSet=[],lastImageryKey='',imageryStatus='',demVersion=0;
  gl.bindBuffer(gl.ARRAY_BUFFER,buffers.sky);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);
  const uniforms={};function u(prog,name){let k=(prog===world?'w':prog===sky?'s':'i')+name;return uniforms[k]??(uniforms[k]=gl.getUniformLocation(prog,name))}
@@ -375,12 +378,253 @@ function buildAirports(route,terrain,s){let key=route.a[0]+route.b[0]+(route.sho
  if(['b737','b747','a320','cj4','g650'].includes(type))m.quad([x,1,-len*.05],[x+side*r*.29,r*1.22,-len*.11],[x+side*r*.29,r*1.22,-len*.14],[x,1,-len*.12],[.08,.29,.49],2)
  }
 }let m=new Mesh(),a=s.hdg*R,b=s.pitch*R,c=s.roll*R;for(let i=0;i<airplane.mesh.v.length;i+=10){let [x,y,z,nx,ny,nz,rr,gg,bb,mat]=airplane.mesh.v.slice(i,i+10);function rot(x,y,z){let xx=x*cos(c)+y*sin(c),yy=-x*sin(c)+y*cos(c),zz=z;let y2=yy*cos(b)+zz*sin(b),z2=-yy*sin(b)+zz*cos(b);return[xx*cos(a)+z2*sin(a),y2,-xx*sin(a)+z2*cos(a)]}let p=rot(x,y,z),n=rot(nx,ny,nz);m.v.push(p[0]+s.x,p[1]+s.alt+airplane.body*1.87-3.25,p[2]+s.z,...n,rr,gg,bb,7)}upload('plane',m)}
+ let cityRoute=null,streets=[],trafficFrame=-1
+ function cityBlocks(route,terrain){
+ if(cityRoute===route||!window.SkylineGeo)return
+ cityRoute=route;streets=[];trafficFrame=-1
+ const m=new Mesh(),pave=[.27,.29,.31],curb=[.52,.53,.51],lane=[.95,.83,.49]
+ const slab=(x,z,w,d,y,col)=>m.quad([x,y,z],[x+w,y,z],[x+w,y,z+d],[x,y,z+d],col,2,[0,1,0])
+ const safe=(x,z,r)=>!route.runways.some(v=>window.SkylineGeo.contains(v,x,z,r))
+ for(let end of [0,1]){
+ let v=(end?route.arrivalLayout:route.departureLayout)?.selected
+ if(!v)continue
+ let code=(end?route.b:route.a)[0],seed=Array.from(code).reduce((n,c)=>n*31+c.charCodeAt(0),0),a=v.heading*R
+ let peak=({JFK:1460,BOS:720,HKG:1520,DXB:2130,LAX:1020,HND:1150,SFO:980,CDG:630})[code]||620+random(seed,3)*480
+ for(let district=0;district<2;district++){
+ const side=(end?-1:1)*(district?-1:1),along=route.short?(end?-1:1)*route.short.length*(district?.35:.23):4900
+ const size=district?6:10,step=350,reach=size*step/2,offset=side*(reach+1050+district*240)
+ let cx=v.tx+sin(a)*along+cos(a)*offset,cz=v.tz+cos(a)*along-sin(a)*offset
+ for(let i=0;i<=size;i++)for(let j=0;j<=size;j++){
+ let x=cx-reach+i*step,z=cz-reach+j*step
+ for(let axis=0;axis<2;axis++){
+ if(axis?j===size:i===size)continue
+ let dx=axis?0:1,dz=1-dx,xx=x+dx*175,zz=z+dz*175
+ if(!safe(xx,zz,230))continue
+ let y=terrain(xx,zz)+2.2
+ slab(x-23,z-23,dx*step+46,dz*step+46,y,pave)
+ slab(x+dx*25-1,z+dz*25-1,dx*298+2,dz*298+2,y+.3,lane)
+ for(let k=0;k<5;k++)for(let sign of [-1,1])slab(x+dx*(34+k*61)+dz*sign*12,z+dz*(34+k*61)+dx*sign*12,dx*21+1,dz*21+1,y+.3,[.8,.81,.78])
+ if(random(i*33+j,seed+axis)>.28)streets.push({x,z,y,dx,dz,id:streets.length})
+ }
+ if(i===size||j===size||!safe(x+175,z+175,265))continue
+ const y=terrain(x+175,z+175)+2.5
+ slab(x+24,z+24,302,302,y,curb)
+ for(let k=0;k<4;k++){
+ let key=i*419+j*11+k+district*2301,r=n=>random(key,seed+n)
+ let bx=x+34+(k%2)*146,bz=z+34+Math.floor(k/2)*146,w=83+r(5)*50,d=85+r(7)*48
+ let radius=Math.hypot(bx-cx,bz-cz)/reach
+ let h=36+85*r(12)+Math.max(0,1-radius)**2*(district?.36:1)*peak*(.22+r(10)*.92)
+ if(r(3)<.13){slab(bx,bz,w,d,y+.5,[.19,.34,.18]);continue}
+ let col=[[.31,.44,.52],[.57,.51,.45],[.61,.62,.59],[.33,.37,.4],[.42,.51,.56],[.56,.41,.34]][Math.floor(r(17)*6)]
+ m.box(bx,y-10,bz,w,h+10,d,col,3)
+ m.box(bx-1,y+h,bz-1,w+2,3,d+2,curb,2)
+ m.box(bx+12,y+h+3,bz+15,w*.49,h>300?36:9,d*.38,[.38,.41,.43],2)
+ if(h>380){
+ m.box(bx+9,y+h,bz+9,w-18,h*.19,d-18,col,3)
+ m.box(bx+21,y+h*1.19,bz+21,w-42,12,d-42,curb,2)
+ m.box(bx+w/2,y+h*1.19,bz+d/2,3,83,3,curb,2)
+ }
+ }
+ }
+ }
+ }
+ upload('city',m)
+ }
+ function drive(s){
+ let tick=Math.floor(s.time*14)
+ if(tick!==trafficFrame){
+ trafficFrame=tick
+ let cars=new Mesh(),colors=[[.78,.12,.08],[.9,.89,.84],[.11,.19,.28],[.82,.59,.17],[.36,.44,.49]]
+ for(let {x,z,y,dx,dz,id} of streets){
+ if(Math.hypot(x-s.x,z-s.z)>6200)continue
+ let sign=id%2?1:-1,dist=((tick/14*(31+id%13)+id*197)%350)
+ if(sign<0)dist=350-dist
+ let px=x+dx*dist+dz*sign*7,pz=z+dz*dist-dx*sign*7
+ cars.box(px-4-dx*5,y+.4,pz-4-dz*5,8+dx*10,4,8+dz*10,colors[id%5],2)
+ cars.box(px-3-dx*2,y+4.4,pz-3-dz*2,6+dx*4,2.8,6+dz*4,[.14,.24,.3],2)
+ cars.box(px+dx*sign*9-1,y+2,pz+dz*sign*9-1,2,1.5,2,[1,.93,.7],9)
+ }
+ upload('cars',cars)
+ }
+ draw('cars')
+ }
+ const cabins={
+ trainer:['SF-172',0,1,1,171,0,[.29,.29,.26]],
+ twin:['SF-42',1,2,2,198,61,[.22,.27,.31]],
+ jet:['SF-200',2,3,2,210,79,[.24,.29,.34]],
+ b737:['737-800',3,4,2,222,84,[.28,.32,.37]],
+ b747:['747-400',4,5,4,238,94,[.37,.29,.23]],
+ a320:['A320',5,4,2,224,91,[.24,.34,.42]],
+ cj4:['CJ4',6,3,2,187,50,[.26,.24,.21]],
+ g650:['G650',7,4,2,212,72,[.14,.18,.21]],
+ f16:['F-16',8,2,1,125,0,[.17,.21,.2]],
+ f18:['F/A-18',9,3,2,142,0,[.19,.22,.26]],
+ c130:['C-130',10,3,4,235,96,[.28,.31,.25]]
+ }
+ let cabinKey='',panelTime=-1,screen=null,atlas=null
+ function deck(type){
+ const [name,id,count,eng,w,post,metal]=cabins[type],m=new Mesh(),dark=[.045,.057,.071],rim=[.12,.15,.18],light=[.57,.61,.63],fighter=id===8||id===9
+ const box=(x,y,z,a,b,c,col=metal,mat=7)=>m.box(x,y,z,a,b,c,col,mat)
+ const dot=(x,y,z,r,col,mat=7)=>m.ellipsoid(x,y,z,r,r,r*.7,col,mat,9,5)
+ box(-w-80,-225,-157,w*2+160,8,430,dark)
+ box(-w-36,-219,-150,2*w+72,349,9,rim)
+ box(-w,-190,207,w*2,140,56)
+ box(-w-4,-52,191,w*2+8,10,69,dark)
+ box(-w,-64,198,w*2,11,13,rim)
+ box(-w,-189,190,2*w,28,24,dark)
+ let area=Math.min(w-12,181),base=id===0?-134:-area
+ let span=id===0?268:2*area/count
+ for(let i=0;i<count;i++){
+ let x=base+i*span+3,width=span-6,top=-68,bottom=id===8?-138:-155
+ box(x-2,bottom-3,198,width+4,top-bottom+6,10,dark)
+ for(let side of [x+2,x+width-2])for(let y of [top-2,bottom+2])dot(side,y,197,1.15,light)
+ let uv=(X,Y,u,v)=>[X,Y,197.5,0,0,-1,(i+u)/count,v,0,8]
+ let A=uv(x,top,0,0),B=uv(x+width,top,1,0),C=uv(x+width,bottom,1,1),D=uv(x,bottom,0,1)
+ m.v.push(...A,...B,...C,...A,...C,...D)
+ for(let j=0;j<5;j++)box(x+width*(j+.5)/5-2,bottom-8,196,4,2.7,5,light)
+ }
+ for(let k=0;k<12+id;k++){
+ let x=-w+12+(2*w-24)*k/(11+id)
+ dot(x,-58,195,k%3?2.3:3.8,k%3?dark:light)
+ if(k%2===0)box(x+4,-59,196,3,1.8,3,[.42,1,.64],9)
+ }
+ for(let side of [-1,1]){
+ let X=side*w
+ box(X-5,-221,-151,10,180,400)
+ box(X-6,-48,-134,12,8,350,dark)
+ box(X-6,-50,-74,12,181,12)
+ box(X-5,-50,108,10,181,12)
+ box(X-6,112,-150,12,14,390)
+ let foot=side*(fighter?w*.81:w*.89),head=foot*.83
+ m.quad([foot-6,-45,238],[foot+6,-45,238],[head+7,122,180],[head-7,122,180],metal,7,[0,0,-1])
+ box(X-side*22-14,-211,-115,28,138,284,rim)
+ for(let i=0;i<16;i++)for(let row=0;row<2;row++)box(X-side*(15+row*12)-3,-73,-80+i*14,6,4,7,(i+row)%4?dark:light)
+ }
+ if(post)box(post-4,-46,226,8,175,12)
+ if(id===10)box(-93,-46,225,8,175,12)
+ box(-w-6,118,-152,w*2+12,16,400,rim)
+ box(-w,104,189,2*w,14,57,metal)
+ if(!fighter&&id!==0){
+ box(4,101,3,110,16,178,dark)
+ for(let j=0;j<10;j++)for(let i=0;i<8;i++)box(10+i*13,97,12+j*16,7,5,8,(j+i+id)%5?metal:[.59,.77,.7],(j+i+id)%5?7:9)
+ }
+ if(fighter){
+ for(let side of [-1,1])box(side*38-2,-48,173,4,81,6,rim)
+ box(-40,31,173,80,3,5,rim)
+ for(let i=-2;i<3;i++)box(-11,i*8,172,22,.42,1,[.35,1,.46],9)
+ }
+ for(let side of [-1,1]){
+ box(side*w*.64-32,-173,-115,64,163,24,dark)
+ box(side*w*.64-25,-13,-112,50,40,19,rim)
+ box(side*w*.64-30,-173,-94,60,13,71,rim)
+ }
+ box(-48,-208,-140,96,272,5,dark)
+ box(-46,-205,-134,92,266,4,metal)
+ box(31,-64,-129,9,3,5,light)
+ upload('cabin',m)
+ }
+ function movingControls(s,type){
+ const [name,id,count,eng,w,post,metal]=cabins[type],fighter=id===8||id===9,m=new Mesh(),dark=[.045,.057,.071],rim=[.12,.15,.18],light=[.57,.61,.63]
+ const box=(x,y,z,a,b,c,col=metal)=>m.box(x,y,z,a,b,c,col,7)
+ const dot=(x,y,z,r,col)=>m.ellipsoid(x,y,z,r,r,r*.7,col,7,9,5)
+ const stick=fighter||id===5
+ if(stick){
+ let x=id===5?-w+32:68
+ box(x-5,-167,82,10,102,10,dark)
+ dot(x,-65,87,9,rim);dot(x,-62,80,3,[.9,.13,.08])
+ }else{
+ box(-5,-174,82,10,103,12,rim);box(-30,-81,80,60,8,9,dark)
+ for(let x of [-30,24])box(x,-80,79,7,25,10,dark)
+ box(-11,-82,75,22,15,9,metal)
+ }
+ for(let i=0;i<m.v.length;i+=10){
+ let x=m.v[i],y=m.v[i+1]+76,angle=-s.roll*.011
+ if(stick)m.v[i]+=s.roll*.24
+ else{m.v[i]=cos(angle)*x-sin(angle)*y;m.v[i+1]=sin(angle)*x+cos(angle)*y-76}
+ m.v[i+2]-=s.pitch*.68
+ }
+ let offset=fighter?-82:Math.min(w-52,100)
+ box(offset-23,-221,6,60,145,178,rim)
+ for(let i=0;i<eng;i++){
+ let x=offset-15+i*(44/eng)
+ box(x,-76,70,6,1,64,dark)
+ box(x,-76,78+s.throttle*46,4,21,5,light)
+ box(x-2,-58,74+s.throttle*46,10,7,13,id===0?[.79,.12,.08]:dark)
+ }
+ upload('levers',m)
+ }
+ function displays(s,type,route){
+ const [name,id,count,eng]=cabins[type]
+ if(!screen){
+ screen=document.createElement('canvas');screen.width=1536;screen.height=384
+ atlas=gl.createTexture();gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,atlas)
+ for(let p of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(gl.TEXTURE_2D,p,gl.CLAMP_TO_EDGE)
+ gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR)
+ }
+ gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,atlas);gl.uniform1i(u(world,'panel'),1)
+ let tick=Math.floor(s.time*12)+':'+s.engine+':'+s.battery+':'+s.avionicsPower
+ if(panelTime!==tick||cabinKey!==type){
+ panelTime=tick
+ let g=screen.getContext('2d'),W=1536/count,H=384,green=id===8||id===9?'#70ff94':id===4?'#ffbe77':'#7be9ff'
+ const rect=(x,y,w,h,c)=>{g.fillStyle=c;g.fillRect(x,y,w,h)}
+ const label=(t,x,y,size=23,c='#fff')=>{g.textAlign='center';g.fillStyle=c;g.font='bold '+size+'px monospace';g.fillText(t,x,y)}
+ const round=(x,y,r,c)=>{g.beginPath();g.arc(x,y,r,0,Math.PI*2);g.fillStyle=c;g.fill()}
+ function dial(x,y,r,n,value,ratio){
+ round(x,y,r,'#71818b');round(x,y,r-4,'#080e16')
+ g.save();g.translate(x,y)
+ for(let k=0;k<36;k++){rect(-1.5,-r+8,3,k%3?6:13,'#d1d7d8');g.rotate(Math.PI/18)}
+ g.rotate((ratio*1.6-.8)*Math.PI);rect(-2,-r+16,4,r-12,'#ffbe68');g.restore()
+ label(n,x,y-r*.32,r*.22,green);label(value,x,y+r*.43,r*.26)
+ }
+ rect(0,0,1536,H,'#060d13')
+ if(s.battery&&(id===0||s.avionicsPower))for(let k=0;k<count;k++){
+ g.save();g.translate(k*W,0);g.beginPath();g.rect(0,0,W,H);g.clip()
+ const x=W/2,spd=Math.round(s.spd),alt=Math.round(s.alt),hdg=String(Math.round(s.hdg)%360).padStart(3,'0')
+ const role=['D','PN','PNE','PNES','PNESD','PENS','NPE','PNSE','PN','NPE','DPE'][id][k]
+ if(role==='D'){
+ const gauges=[['KTS',spd,spd/185],['ALT',alt,alt%1000/1000],['HDG',hdg,s.hdg/360],['V/S',Math.round(s.vs),.5+s.vs/4500],['RPM',s.engine?Math.round(650+s.throttle*2100):0,s.throttle],['FUEL',Math.round(s.fuel),s.fuel/100]]
+ gauges.forEach(([n,v,r],i)=>dial(id===0?(i%3)*319+165:(i%3+.5)*W/3,112+175*Math.floor(i/3),Math.min(84,W/6-3),n,v,r))
+ if(id===0){rect(990,26,514,336,'#232f38');label('COM  118.700',1240,110,49,'#ffaf56');label('NAV  '+route.b[0],1240,205,52,green);label(name,1240,302,45)}
+ }else if(role==='P'){
+ g.save();g.translate(x,191);g.rotate(-s.roll*R);g.translate(0,s.pitch*4);rect(-W,-500,2*W,500,'#296ba9');rect(-W,0,2*W,500,'#90603e')
+ for(let j=-5;j<=5;j++)rect(j?-35:-W,j*32,j?70:2*W,3,'#efffff')
+ g.restore();rect(x-53,191,106,5,'#ffe360')
+ rect(0,0,W,43,'#081423');rect(0,325,W,59,'#081423')
+ label(name+'   '+hdg+'°',x,30,25,green)
+ rect(0,162,89,48,'#0b161f');rect(W-112,162,112,48,'#0b161f')
+ label(spd,45,196,32);label(alt,W-56,196,29)
+ label('V/S '+Math.round(s.vs)+'   '+(s.ap?'AP':'MAN'),x,364,25,'#83ffae')
+ }else if(role==='N'){
+ let dx=route.x-s.x,dz=route.z-s.z,ang=Math.atan2(dx,dz)-s.hdg*R
+ for(let r of [50,103,154]){g.strokeStyle='#547785';g.lineWidth=2;g.beginPath();g.arc(x,195,r,0,Math.PI*2);g.stroke()}
+ g.save();g.translate(x,195);g.rotate(ang);rect(-2,-138,4,138,'#e677ef');round(0,-139,7,'#fff');g.restore()
+ rect(x-19,194,38,4,'#fff');rect(x-2,176,4,38,'#fff')
+ label(route.b[0]+'  '+(Math.hypot(dx,dz)/6076).toFixed(1)+' NM',x,31,26,green);label(hdg+'°  GPS',x,369,22)
+ }else if(role==='E'){
+ label(name+'   ENG',x,39,27,green)
+ for(let n=0;n<eng;n++)dial(x+(eng===1?0:(n%2-.5)*Math.min(170,W*.48)),eng>2?126+141*Math.floor(n/2):185,Math.min(68,W*.22),'N1',s.engine?Math.round(18+82*s.throttle):0,s.engine?s.throttle:0)
+ label('FUEL '+Math.round(s.fuel)+'%',x,364,25,green)
+ }else{
+ label('SYSTEMS',x,40,27,green)
+ ;['BAT','PUMP','GEAR','LIGHTS','BRAKE'].forEach((n,i)=>label(n+'  '+([s.battery,s.fuelPump,s.gear,s.lights,s.brake][i]?'ON':'OFF'),x,104+i*53,25,'#88fca5'))
+ }
+ g.restore()
+ }
+ gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,screen)
+ }
+ gl.activeTexture(gl.TEXTURE0)
+ }
  function render(s,route,camera,type,terrain){
  const w=canvas.clientWidth,h=canvas.clientHeight,d=Math.min(window.devicePixelRatio||1,2,Math.max(1,2100/w));if(w<3||h<3)return;if(canvas.width!==Math.round(w*d)||canvas.height!==Math.round(h*d)){canvas.width=Math.round(w*d);canvas.height=Math.round(h*d)}gl.viewport(0,0,canvas.width,canvas.height);
  if(window.SkylineGeo&&!route.short){let loc=window.SkylineGeo.unproject(s.x,s.z,route.a);window.SkylineGeo.updateElevation(...loc);let ver=window.SkylineGeo.elevationRevision();if(ver!==null&&ver!==demVersion){demVersion=ver;for(let e of tileCache.values()){if(e.buffer)gl.deleteBuffer(e.buffer);imageryMesh(e,route,terrain)}}}let a=s.hdg*R,b=s.pitch*R,c=s.roll*R,external=camera===1,eye=[s.x,s.alt+5,s.z];
  if(external){let len=fleet[type]?.[0]||(type==='jet'?103:type==='twin'?72:28),dist=len*1.37;a+=s.orbit||0;b=-(s.tilt||.24);eye=[s.x-sin(a)*dist*cos(b),s.alt+len*.025-dist*sin(b),s.z-cos(a)*dist*cos(b)];c*=.16}
  let forward=[sin(a)*cos(b),sin(b),cos(a)*cos(b)],right0=[cos(a),0,-sin(a)],up0=[-sin(a)*sin(b),cos(b),-cos(a)*sin(b)];
  let right=right0.map((v,i)=>v*cos(c)-up0[i]*sin(c)),up=up0.map((v,i)=>v*cos(c)+right0[i]*sin(c));
+ let yaw=s.lookX||0,pitch=s.lookY??-.16,headF=[sin(yaw)*cos(pitch),sin(pitch),cos(yaw)*cos(pitch)],headR=[cos(yaw),0,-sin(yaw)],headU=[-sin(yaw)*sin(pitch),cos(pitch),-cos(yaw)*sin(pitch)]
+ if(camera===0){
+ const basis=[right,up,forward],rotate=v=>v.map((_,i)=>v[0]*basis[0][i]+v[1]*basis[1][i]+v[2]*basis[2][i])
+ forward=rotate(headF);right=rotate(headR);up=rotate(headU)
+ }
  let night=s.weather==='night'?1:0,storm=s.weather==='rain'?1:s.weather==='fog'?.78:s.weather==='crosswind'?.20:0,visibility=s.weather==='fog'?6500:s.weather==='rain'?22000:night?42000:68000,cloud=s.weather==='rain'?.95:s.weather==='fog'?.94:s.weather==='crosswind'?.68:.43;
  let horizon=night?[.13,.17,.25]:storm>.6?[.55,.61,.65]:[.86,.88,.88],zenith=night?[.012,.024,.064]:storm>.6?[.26,.34,.43]:[.055,.26,.52],sun=night?[.20,.55,.81]:[.74,.42,.525],focal=1.54,aspect=canvas.width/canvas.height;
  gl.disable(gl.DEPTH_TEST);gl.disable(gl.BLEND);gl.clearColor(...horizon,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
@@ -388,8 +632,18 @@ function buildAirports(route,terrain,s){let key=route.a[0]+route.b[0]+(route.sho
  let size=fleet[type]||({jet:[103,91],twin:[72,76],trainer:[28,36]})[type],height=s.alt-terrain(s.x,s.z),shadowPos=[s.x-height*.85,s.z-height*.63,external&&height<260?size[0]:.001],shadowAxis=[sin(s.hdg*R),cos(s.hdg*R),external&&height<260?size[1]:.001]
  gl.clear(gl.DEPTH_BUFFER_BIT);gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);gl.useProgram(world);for(let [n,v] of Object.entries({eye,right,up,forward,sun,shadowPos,shadowAxis,fog:horizon}))vec(world,n,v);for(let [n,v] of Object.entries({aspect,focal,visibility,ambient:night?.23:storm>.5?.59:.65,night}))f(world,n,v);
  buildTerrain(s,route,terrain);buildAirports(route,terrain,s);draw('terrain');if(window.SkylineGeo){drawImagery(s,route,terrain,{eye,right,up,forward,shadowPos,shadowAxis,fog:horizon},{aspect,focal,visibility,night,storm});gl.useProgram(world);for(let [n,v] of Object.entries({eye,right,up,forward,sun,shadowPos,shadowAxis,fog:horizon}))vec(world,n,v);for(let [n,v] of Object.entries({aspect,focal,visibility,ambient:night?.23:storm>.5?.59:.65,night,lightsOn:s.lights?1:0}))f(world,n,v)}draw('airport');
+ if(route.runways?.length){cityBlocks(route,terrain);draw('city');drive(s)}
  if(external){buildPlane(s,type);draw('plane')}
  gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE);gl.depthMask(false);draw('lights',gl.POINTS);gl.depthMask(true);gl.disable(gl.BLEND);
+ if(camera===0){
+ gl.clear(gl.DEPTH_BUFFER_BIT)
+ if(cabinKey!==type)deck(type)
+ displays(s,type,route)
+ cabinKey=type
+ for(let [n,v] of Object.entries({eye:[0,0,0],forward:headF,right:headR,up:headU,sun:[-.36,.81,-.45]}))vec(world,n,v)
+ f(world,'lightsOn',0);f(world,'visibility',100000)
+ draw('cabin');movingControls(s,type);draw('levers')
+ }
  }
  return {render}
 }
