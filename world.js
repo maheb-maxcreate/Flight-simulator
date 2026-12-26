@@ -327,8 +327,8 @@ void main(){
  if(sector.z>1.5){
  float station=dot(ground,trackAxis.xy)-trackAxis.z;
  float across=dot(ground,vec2(trackAxis.y,-trackAxis.x));
- float w=station-sector.y+21.*sin(across*.009)+9.*sin(across*.038);
- opacity=1.-smoothstep(-60.,60.,w);
+ float w=station-sector.y+84.*sin(across*.006)+30.*sin(across*.023);
+ opacity=1.-smoothstep(-400.,400.,w);
  }
  vec3 rgb=texture2D(tile,tex,-.54).rgb;float lum=dot(rgb,vec3(.2126,.7152,.0722));rgb=mix(vec3(lum),rgb,1.15);
  rgb=clamp((rgb-.4)*1.07+.376,0.,1.);
@@ -902,6 +902,210 @@ function roof(m,pts,y,col){
 function create(canvas){
  const gl=canvas.getContext('webgl',{alpha:false,stencil:true,antialias:false,powerPreference:'high-performance',preserveDrawingBuffer:false});
  if(!gl)return null;
+ const debugGPU=gl.getExtension('WEBGL_debug_renderer_info')
+ const software=!!(debugGPU&&/swiftshader|llvmpipe|software rasterizer/i.test(gl.getParameter(debugGPU.UNMASKED_RENDERER_WEBGL)))
+ let surface,frameData,depthBuffer,planeCache={}
+ function addStrip(job,z,img,x,y,a,b,c,d,e){
+ const {scale,origin}=job.chart
+ const unit=Math.max(3,Math.ceil((job.route.short.length+22000)/31000))
+ const start=Math.floor(Math.max(-6000,z.limits[0]-540)/unit)
+ const end=Math.ceil(Math.min(job.route.short.length+14000,z.limits[1]+540)/unit)
+ if(!z.strip){
+ const map=document.createElement('canvas')
+ map.width=1024;map.height=end-start
+ z.strip={map,unit,start,end,pen:map.getContext('2d',{willReadFrequently:true})}
+ }
+ const {pen}=z.strip,k=scale/unit
+ pen.setTransform((a-x)*k,(b-y)*k,(c-x)*k,(d-y)*k,512+(x-512)*k,end+(y-origin)*k)
+ pen.globalCompositeOperation=e.zoom>=z.top?'source-over':'destination-over'
+ pen.drawImage(img,-.00045,-.00045,1.0009,1.0009)
+ }
+ function blendColor(a,b,k){
+ const r=0xff00ff,g=0xff00
+ return 0xff000000|((((a&r)*(256-k)+(b&r)*k)>>>8)&r)|((((a&g)*(256-k)+(b&g)*k)>>>8)&g)
+ }
+ function bakeStrip(job,z){
+ const {map,pen,unit,start,end}=z.strip
+ const pixels=new Uint32Array(pen.getImageData(0,0,1024,map.height).data.buffer)
+ if(!job.atlas){
+ const top=Math.ceil((job.route.short.length+14000)/unit)
+ job.atlas={top,unit,data:new Uint32Array(1024*(top-start))}
+ }
+ const {data,top}=job.atlas
+ const offset=(top-end)*1024
+ const overlap=Math.max(0,Math.ceil((z.limits[0]+540)/unit)-start)
+ const n=(map.height-overlap)*1024
+ data.set(pixels.subarray(0,n),offset)
+ for(let j=n;j<pixels.length;j++){
+ const k=j+offset
+ if(!pixels[j])continue
+ const t=clamp(((pixels.length-j)/1024+28*sin(j%1024*.018)+10*sin(j%1024*.069))/overlap,0,1)
+ data[k]=data[k]?blendColor(data[k],pixels[j],Math.round(t*t*(3-2*t)*256)):pixels[j]
+ }
+ map.width=1;z.strip=null
+ }
+ function samplePhoto(data,x,y){
+ const u=x|0,v=y|0,i=u+v*1024
+ const a=(x-u)*256|0,b=(y-v)*256|0
+ return blendColor(blendColor(data[i],data[i+1],a),blendColor(data[i+1024],data[i+1025],a),b)
+ }
+ function fastView(s,route,type,cam){
+ const {eye,right,up,forward}=cam,q=route.short,atlas=pack.atlas
+ if(!surface){
+ surface=document.createElement('canvas')
+ surface.id='perspective'
+ surface.setAttribute('aria-hidden','true')
+ surface.style.cssText='position:absolute;inset:0;z-index:0;pointer-events:none;width:100%;height:100%'
+ canvas.after(surface)
+ }
+ surface.hidden=false;surface.style.display='block'
+ const w=canvas.width,h=canvas.height,g=surface.getContext('2d',{alpha:false,willReadFrequently:true})
+ if(surface.width!==w||surface.height!==h||!frameData){
+ surface.width=w;surface.height=h
+ frameData=g.createImageData(w,h);depthBuffer=new Float32Array(w*h)
+ }
+ const out=new Uint32Array(frameData.data.buffer),Z=depthBuffer,f=h*.77,cx=w*.5,cy=h*.5
+ Z.fill(0)
+ const side=v=>v[0]*q.uz-v[2]*q.ux,along=v=>v[0]*q.ux+v[2]*q.uz
+ const X=side([eye[0]-q.ox,0,eye[2]-q.oz]),Y=q.station(eye[0],eye[2]),H=Math.max(2,eye[1]-q.base)
+ const rx=side(right),ry=along(right),ux=side(up),uy=along(up),fx=side(forward)*f,fy=along(forward)*f
+ const chart=pack.chart,far=atlas.far,tex=atlas.data,unit=atlas.unit
+ const nearTop=atlas.top,farTop=chart.origin,step=chart.scale
+ const haze=0xffe9dcd0
+ for(let row=0;row<h;row++){
+ const v=cy-row,dx=fx+ux*v,dy=fy+uy*v,dz=-forward[1]*f-up[1]*v
+ let i=row*w
+ for(let col=0;col<w;col+=16){
+ const u=col-cx,N=Math.min(w-col,16),den=dz-u*right[1]
+ if(den<=H*f/25000){
+ const sky=blendColor(haze,0xffbe692c,clamp(-den*400/f,0,256)|0)
+ out.fill(sky,i,i+N);i+=N;continue
+ }
+ const r=H/den,t=H/Math.max(.01,den-N*right[1])
+ let x=X+(dx+rx*u)*r,y=Y+(dy+ry*u)*r
+ const sx=(X+(dx+rx*(u+N))*t-x)/N,sy=(Y+(dy+ry*(u+N))*t-y)/N
+ const fog=clamp((r*f-900)*.013,0,256)|0
+ for(let j=0;j<N;j++,i++,x+=sx,y+=sy){
+ const a=512+x/unit,b=nearTop-y/unit
+ let color=0
+ if(a>=0&&a<1023&&b>=0&&b<tex.length/1024-1)color=samplePhoto(tex,a,b)
+ if(!color||a<40||a>983||b<40||b>tex.length/1024-41){
+ const U=512+x/step,V=farTop-y/step
+ const other=U>=0&&U<1023&&V>=0&&V<far.length/1024-1?far[(V|0)*1024+(U|0)]||haze:haze
+ color=color?blendColor(other,color,clamp(Math.min(a,1023-a,b,tex.length/1024-1-b)*6.4,0,256)|0):other
+ }
+ out[i]=fog?blendColor(color,haze,fog):color
+ }
+ }
+ }
+ const temp=new Float64Array(12)
+ const half=(Y<q.length*.5?route.departureLayout:route.arrivalLayout).selected.width/2
+ const runwayY=Y<q.length*.5?Y+250:Y-q.length
+ function triangle(ax,ay,az,bx,by,bz,cx,cy,cz,color,mat){
+ if(by<ay){let x=ax,y=ay,z=az;ax=bx;ay=by;az=bz;bx=x;by=y;bz=z}
+ if(cy<ay){let x=ax,y=ay,z=az;ax=cx;ay=cy;az=cz;cx=x;cy=y;cz=z}
+ if(cy<by){let x=bx,y=by,z=bz;bx=cx;by=cy;bz=cz;cx=x;cy=y;cz=z}
+ const bottom=Math.min(h,Math.ceil(cy)),y0=Math.max(0,Math.ceil(ay))
+ if(bottom<=y0)return
+ const slope=(cx-ax)/(cy-ay),grad=(cz-az)/(cy-ay)
+ for(let y=y0;y<bottom;y++){
+ const A=ax+slope*(y-ay),a=az+grad*(y-ay)
+ const p=y<by?(y-ay)/(by-ay):(y-by)/(cy-by)
+ const B=y<by?ax+p*(bx-ax):bx+p*(cx-bx),b=y<by?az+p*(bz-az):bz+p*(cz-bz)
+ const l=Math.max(0,Math.ceil(Math.min(A,B))),r=Math.min(w,Math.ceil(Math.max(A,B)))
+ if(l>=r)continue
+ const delta=(b-a)/(B-A)
+ let z=a+(l-A)*delta
+ for(let i=y*w+l,end=y*w+r;i<end;i++,z+=delta){
+ if(z<Z[i])continue
+ Z[i]=z
+ if(mat===-1){
+ const k=1/(z*f),u=i-y*w-cx,v=cy-y
+ const side=Math.abs(X+(fx+rx*u+ux*v)*k),along=runwayY+(fy+ry*u+uy*v)*k
+ const paint=side<half&&(side>half-2||side<1.8&&along>400&&along%200<120||along>35&&along<170&&side>5&&side%12<6||along>900&&along<1050&&side>half*.4&&side<half*.72)
+ const grain=((Math.floor(side*5)*1759^Math.floor(along*5)*3793)&15)-7
+ out[i]=paint?0xffd5d9d8:color+65537*grain+256*grain
+ }else out[i]=color
+ }
+ }
+ }
+ function mesh(data,first,last,plane){
+ const T=temp
+ for(let k=first;k<last;k+=30){
+ let min=1e8,max=-1e8,top=1e8,bot=-1e8
+ let n=0
+ for(let j=k;j<k+30;j+=10){
+ let x=data[j]-eye[0],y=data[j+1]-eye[1],z=data[j+2]-eye[2]
+ if(plane){
+ const a=data[j],b=data[j+1],c=data[j+2]
+ x=s.x-eye[0]+a*px[0]+b*py[0]+c*pz[0]
+ y=s.alt+planeCache.offset-eye[1]+a*px[1]+b*py[1]+c*pz[1]
+ z=s.z-eye[2]+a*px[2]+b*py[2]+c*pz[2]
+ }
+ const d=x*forward[0]+y*forward[1]+z*forward[2]
+ T[n++]=x*right[0]+y*right[1]+z*right[2]
+ T[n++]=x*up[0]+y*up[1]+z*up[2]
+ T[n++]=d
+ }
+ if(T[2]<1&&T[5]<1&&T[8]<1)continue
+ const mat=data[k+9]
+ const dist=Math.max(T[2],T[5],T[8])
+ let light=mat<0?1:.62+.41*Math.max(0,data[k+3]*.62+data[k+4]*.68-data[k+5]*.39)
+ let color=mat===-1?0xff44403e:mat===-2?0xffdededd:0xff000000|Math.min(255,data[k+6]*light*255)|(Math.min(255,data[k+7]*light*255)<<8)|(Math.min(255,data[k+8]*light*255)<<16)
+ if(!plane&&dist>900)color=blendColor(color,haze,Math.min(215,(dist-900)*.026)|0)
+ if(T[2]<1||T[5]<1||T[8]<1){
+ const P=[]
+ for(let j=0;j<9;j+=3){
+ const i=(j+6)%9
+ if((T[j+2]<1)!==(T[i+2]<1)){
+ const t=(1-T[i+2])/(T[j+2]-T[i+2])
+ P.push([cx+f*(T[i]+t*(T[j]-T[i])),cy-f*(T[i+1]+t*(T[j+1]-T[i+1])),1])
+ }
+ if(T[j+2]>=1)P.push([cx+f*T[j]/T[j+2],cy-f*T[j+1]/T[j+2],1/T[j+2]])
+ }
+ for(let j=2;j<P.length;j++)triangle(...P[0],...P[j-1],...P[j],color,mat)
+ continue
+ }
+ for(let j=0;j<9;j+=3){
+ const z=1/T[j+2],x=cx+T[j]*f*z,y=cy-T[j+1]*f*z
+ T[j]=x;T[j+1]=y;T[j+2]=z
+ min=Math.min(min,x);max=Math.max(max,x);top=Math.min(top,y);bot=Math.max(bot,y)
+ }
+ if(max<0||min>=w||bot<0||top>=h||max-min<.35||bot-top<.35)continue
+ triangle(T[0],T[1],T[2],T[3],T[4],T[5],T[6],T[7],T[8],color,mat)
+ }
+ }
+ const a=s.hdg*R,b=s.pitch*R,c=s.roll*R
+ const A=[cos(a),0,-sin(a)],B=[-sin(a)*sin(b),cos(b),-cos(a)*sin(b)]
+ const px=A.map((v,i)=>v*cos(c)-B[i]*sin(c)),py=B.map((v,i)=>v*cos(c)+A[i]*sin(c)),pz=[sin(a)*cos(b),sin(b),cos(a)*cos(b)]
+ for(const zone of neighborhood){
+ for(const key of ['airport','city']){
+ const part=zone.mesh[key]
+ if(!part?.cpu)continue
+ for(const batch of part.batches){
+ const {center,radius}=batch.bounds
+ if(Math.hypot(center[0]-eye[0],center[2]-eye[2])>radius+5700||!visibleTile(batch,cam,cam))continue
+ mesh(part.cpu,batch.offset*10,(batch.offset+batch.count)*10,false)
+ }
+ }
+ const lights=zone.mesh.lights?.cpu
+ if(lights)for(let j=0;j<lights.length;j+=10){
+ const x=lights[j]-eye[0],y=lights[j+1]-eye[1],z=lights[j+2]-eye[2],d=x*forward[0]+y*forward[1]+z*forward[2]
+ if(d<=1||d>6000)continue
+ const u=Math.round(cx+(x*right[0]+y*right[1]+z*right[2])*f/d),v=Math.round(cy-(x*up[0]+y*up[1]+z*up[2])*f/d)
+ if(u<1||v<1||u>=w-1||v>=h-1)continue
+ const i=u+v*w
+ if(1/d>=Z[i])out[i]=out[i+1]=out[i+w]=out[i+w+1]=0xff2625ff
+ }
+ }
+ const key=[type,s.gear,s.flaps,s.ground].join()
+ if(key!==planeCache.key){
+ const m=new Mesh()
+ planeCache={key,...planeGeometry(m,type,{...s,lite:true}),data:new Float32Array(m.v)}
+ }
+ mesh(planeCache.data,0,planeCache.data.length,true)
+ g.putImageData(frameData,0,0)
+ }
  const layerMask=!!gl.getContextAttributes?.()?.stencil
  const compile=(type,src)=>{let sh=gl.createShader(type);gl.shaderSource(sh,src);gl.compileShader(sh);if(!gl.getShaderParameter(sh,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(sh));return sh};
  const program=(v,f)=>{let p=gl.createProgram();gl.attachShader(p,compile(gl.VERTEX_SHADER,v));gl.attachShader(p,compile(gl.FRAGMENT_SHADER,f));gl.linkProgram(p);if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(p));return p};
@@ -927,7 +1131,7 @@ function create(canvas){
  gl.generateMipmap(gl.TEXTURE_2D)
  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR)
  gl.activeTexture(gl.TEXTURE0)
- const aniso=gl.getExtension('EXT_texture_filter_anisotropic')||gl.getExtension('WEBKIT_EXT_texture_filter_anisotropic'),filterLevel=aniso?Math.min(4,gl.getParameter(aniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT)):1;
+ const aniso=gl.getExtension('EXT_texture_filter_anisotropic')||gl.getExtension('WEBKIT_EXT_texture_filter_anisotropic'),filterLevel=aniso?Math.min(8,gl.getParameter(aniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT)):1;
  const buffers={stand:gl.createBuffer(),people:gl.createBuffer(),rotors:gl.createBuffer(),city:gl.createBuffer(),cars:gl.createBuffer(),levers:gl.createBuffer(),cabin:gl.createBuffer(),terrain:gl.createBuffer(),airport:gl.createBuffer(),lights:gl.createBuffer(),plane:gl.createBuffer(),sky:gl.createBuffer()};
  let counts={},terrainKey='',routeKey='',airplane={},airportCenter=null,tileCache=new Map(),tileQueue=[],activeLoads=0,tileGeneration=0,lastTileSet=[],lastImageryKey='',imageryStatus='',demVersion=0;
  gl.bindBuffer(gl.ARRAY_BUFFER,buffers.sky);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);
@@ -962,7 +1166,7 @@ function create(canvas){
  if(baking){
  const buffer=gl.createBuffer()
  const {array,batches}=partition(name,m.v)
- baking.mesh[name]={buffer,count:m.v.length/10,batches}
+ baking.mesh[name]={buffer,cpu:software?array:null,count:m.v.length/10,batches}
  gl.bindBuffer(gl.ARRAY_BUFFER,buffer)
  gl.bufferData(gl.ARRAY_BUFFER,array,gl.STATIC_DRAW)
  return
@@ -1018,11 +1222,11 @@ function create(canvas){
  if(section){
  const A=along(a),B=along(b),C=along(c),D=along(d)
  const lo=Math.min(A,B,C,D),hi=Math.max(A,B,C,D)
- const [start,end]=section.limits,left=start-94,right=end-88
- if(hi<left||lo>end+92)continue
- if(hi>end-92&&entry.zoom===section.top){
- strip([a,c,b],end-92,end+92,fringe)
- strip([a,d,c],end-92,end+92,fringe)
+ const [start,end]=section.limits,left=start-540,right=end-518
+ if(hi<left||lo>end+534)continue
+ if(hi>end-534&&entry.zoom===section.top){
+ strip([a,c,b],end-534,end+534,fringe)
+ strip([a,d,c],end-534,end+534,fringe)
  }
  if(lo>right)continue
  if(lo<left||hi>right){
@@ -1165,7 +1369,7 @@ function create(canvas){
  return {map,pen,scale,origin:map.height-8000/scale}
  }
  function chartTile(job,e,img){
- if(!job.chart||e.zoom===18)return
+ if(!job.chart)return
  const {map,pen,scale,origin}=job.chart,geo=window.SkylineGeo,route=job.route,q=route.short
  const z=job.zones[e.sectorId]
  const project=(a,b)=>{
@@ -1176,6 +1380,8 @@ function create(canvas){
  return [512+((x-q.ox)*q.uz-(y-q.oz)*q.ux)/scale,origin-q.station(x,y)/scale]
  }
  const [x,y]=project(0,0),[a,b]=project(1,0),[c,d]=project(0,1)
+ if(software&&!job.noAtlas)addStrip(job,z,img,x,y,a,b,c,d,e)
+ if(e.zoom===18)return
  pen.save()
  const top=Math.max(0,Math.floor(origin-z.limits[1]/scale)),bottom=Math.min(map.height,Math.ceil(origin-z.limits[0]/scale))
  pen.beginPath();pen.rect(0,top,1024,bottom-top);pen.clip()
@@ -1218,7 +1424,7 @@ function create(canvas){
  addZone(null,false)
  for(const stop of stops)addZone(stop,false)
  addZone(null,true)
- job.byId=byId
+ job.noAtlas=keep.size>0;job.byId=byId
  const count=Math.ceil(q.length/340)
  for(let i=-4;i<=count+Math.ceil(7000/(q.length/count));i++){
  const d=i*q.length/count,p=locationAt(route,{x:q.ox+d*q.ux,z:q.oz+d*q.uz})
@@ -1425,6 +1631,7 @@ function create(canvas){
  for(const z of job.zones){
  if(job.cancelled)return
  job.stage='Building '+z.name
+ if(software&&job.chart&&z.strip)bakeStrip(job,z)
  const relief={arrival:z.arrival,stop:z.stop}
  const floor=(x,y)=>{
  for(const r of route.runways)if(window.SkylineGeo.contains(r,x,y,160))return Math.max(0,r.elev)
@@ -1451,6 +1658,10 @@ function create(canvas){
  if(job.cancelled)return
  const missing=job.zones.some(z=>z.tiles.some(e=>e.zoom===9&&!e.texture)||!z.tiles.some(e=>e.zoom>=12&&e.texture))
  job.status=missing?'retry':job.miss||job.featureMiss?'partial':'ready'
+ if(job.atlas&&job.chart){
+ const {map,pen}=job.chart
+ job.atlas.far=new Uint32Array(pen.getImageData(0,0,1024,map.height).data.buffer)
+ }
  job.stage='Route prepared';route.landmarks=[]
  }
  function preflight(route){
@@ -2462,14 +2673,26 @@ function monument(m,kind,x,y,z,h,code){
  pausedFrame=key;pausedAt=stamp;lastDraw=0
  }else{pausedFrame='';pausedAt=-Infinity}
  if(!s.paused&&lastDraw&&stamp>lastDraw){smoothed=.85*smoothed+.15*Math.min(250,stamp-lastDraw)
- if(smoothed>54){
+ if(smoothed>29){
  const cap=Math.min(window.devicePixelRatio||1,1.6,Math.max(1,1700/canvas.clientWidth))
- const minScale=smoothed>130?Math.min(.92,Math.max(.66,960/canvas.clientWidth)):smoothed>85?.86:1
+ const minScale=1
  resolution=Math.max(minScale/cap,resolution-(smoothed>100?.16:.06))
  }
- else if(smoothed<23||smoothed<48&&resolution<.98)resolution=Math.min(1,resolution+.025)}
+ else if(smoothed<21&&resolution<.98)resolution=Math.min(1,resolution+.025)}
  lastDraw=s.paused?0:stamp
- const w=canvas.clientWidth,h=canvas.clientHeight,d=s.sharp?Math.min(Math.max(window.devicePixelRatio||1,1.2),2,Math.max(1,2560/w)):Math.min(window.devicePixelRatio||1,1.6,Math.max(1,1700/w))*resolution;if(w<3||h<3)return;if(canvas.width!==Math.round(w*d)||canvas.height!==Math.round(h*d)){canvas.width=Math.round(w*d);canvas.height=Math.round(h*d)}gl.viewport(0,0,canvas.width,canvas.height);
+ const fast=scene&&pack.atlas?.far&&!s.sharp&&camera===1&&['clear','crosswind'].includes(s.weather)
+ const w=canvas.clientWidth,h=canvas.clientHeight,d=fast?1:s.sharp?Math.min(Math.max(window.devicePixelRatio||1,1.2),2,Math.max(1,2560/w)):Math.min(window.devicePixelRatio||1,1.6,Math.max(1,1700/w))*resolution;if(w<3||h<3)return;if(canvas.width!==Math.round(w*d)||canvas.height!==Math.round(h*d)){canvas.width=Math.round(w*d);canvas.height=Math.round(h*d)}gl.viewport(0,0,canvas.width,canvas.height);
+
+ if(surface&&!fast){surface.hidden=true;surface.style.display='none'}
+ if(fast){
+ if(!pack.credit){
+ pack.credit=[...new Set(pack.queue.filter(t=>t.e.texture).map(t=>t.e.id))].join(' · ')
+ const el=document.getElementById('imageryCredit')
+ if(el)el.textContent=pack.credit+' · OurAirports · Mapzen elevation'
+ }
+ smoothed=70
+ if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h}
+ }
  if(scene||!s.ramp&&!route.short&&geo)drawInset(s,route,terrain,stamp)
  let a=s.hdg*R,b=s.pitch*R,c=s.roll*R,external=camera===1,eye=[s.x,s.alt+5,s.z];
  if(external){let len=fleet[type]?.[0]||(type==='jet'?103:type==='twin'?72:28),dist=s.wide?Math.max(1450,len*8):Math.max(len,fleet[type][1])*(s.scenic?2.65:(s.chaseZoom||1.47));a+=s.orbit||0;b=-(s.tilt||.24);eye=[s.x-sin(a)*dist*cos(b),s.alt+fleet[type][2]*2.15-5-dist*sin(b),s.z-cos(a)*dist*cos(b)];c*=.16}
@@ -2482,6 +2705,10 @@ function monument(m,kind,x,y,z,h,code){
  }
  let night=s.weather==='night'?1:0,storm=s.weather==='rain'?1:s.weather==='fog'?.78:s.weather==='crosswind'?.20:0,visibility=s.weather==='fog'?6500:s.weather==='rain'?22000:night?36000:23000+45000*clamp((s.alt-terrain(s.x,s.z))/3200,0,1),cloud=s.weather==='rain'?.95:s.weather==='fog'?.94:s.weather==='crosswind'?.68:.43;
  let horizon=night?[.13,.17,.25]:storm>.6?[.55,.61,.65]:[.846,.873,.89],zenith=night?[.012,.024,.064]:storm>.6?[.26,.34,.43]:[.055,.26,.52],sun=night?[.20,.55,.81]:[.74,.42,.525],focal=1.54,aspect=canvas.width/canvas.height;
+ if(fast){
+ fastView(s,route,type,{eye,right,up,forward,aspect,focal})
+ return
+ }
  const dusk=s.weather==='sunset'?1:0
  if(dusk){
  const az=route.bearing*R+.21
@@ -2552,7 +2779,7 @@ function monument(m,kind,x,y,z,h,code){
  context.putImageData(frame,0,0)
  return true
  }
- return {render,copyFrame,controls,rampReady:true,preflight,clearPack,retryPack}
+ return {frameSource:()=>surface&&!surface.hidden?surface:canvas,render,copyFrame,controls,rampReady:true,preflight,clearPack,retryPack}
 }
 window.SkylineWorld={create,locationAt,ground,buildings,coverage(route,s){
  if(preparePhotos(route,s))return 'ready'

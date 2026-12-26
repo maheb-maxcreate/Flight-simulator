@@ -1,0 +1,55 @@
+const fs=require('fs'),vm=require('vm'),assert=require('assert');const html=fs.readFileSync(require('path').join(__dirname,'../index.html'),'utf8'), source=html.split('<script>')[1].split('</script>')[0];
+const noop=()=>{};const g=new Proxy({canvas:null,measureText:t=>({width:t.length*8}),createLinearGradient:()=>({addColorStop:noop})},{get:(o,k)=>k in o?o[k]:noop,set:(o,k,v)=>(o[k]=v,true)});
+const els={};const el=id=>els[id]??=( {id,value:'',textContent:'',style:{},classList:{toggle:noop},dataset:{},append:noop,addEventListener:noop,querySelector:()=>({textContent:''}),getBoundingClientRect:()=>({width:900,height:500,left:0,top:0}),getContext:()=>new Proxy({...g,canvas:els[id]},{get:(o,k)=>k in o?o[k]:noop,set:(o,k,v)=>(o[k]=v,true)})});
+const sandbox={console,Math,performance:{now:()=>0},devicePixelRatio:1,document:{getElementById:el,createElement:()=>el('option'+Math.random()),querySelectorAll:()=>[],addEventListener:noop},window:{addEventListener:noop},requestAnimationFrame:noop};vm.createContext(sandbox);
+vm.runInContext(source,sandbox);
+let run=code=>vm.runInContext(code,sandbox);
+let requests=0
+sandbox.setTimeout=(f,n)=>n>3000?0:setImmediate(f)
+sandbox.clearTimeout=clearImmediate
+sandbox.window.fetch=noop
+sandbox.Image=class{set src(url){this.width=this.height=url.includes('bbox=')?1024:256;requests++;this.onload()}}
+sandbox.fetch=async()=>{requests++;return {ok:true,json:async()=>({elements:[{geometry:[{lat:0,lon:0},{lat:0,lon:0}],tags:{highway:'primary'}}]})}}
+const sectors=new Set()
+let total=0,calls=0,frameStats=[]
+sandbox.document.createElement=()=>({style:{},setAttribute:noop,getContext:()=>g})
+g.getImageData=(x,y,w,h)=>({data:new Uint8Array(w*h*4).fill(120)});g.createImageData=(w,h)=>({data:new Uint8Array(w*h*4)})
+
+let active=false,batches=0,prev
+sandbox.gl=new Proxy({
+ drawArrays(mode,start,count){total+=count;calls++},getUniformLocation:(program,name)=>name,
+ uniform3fv(name,value){if(name==='sector'&&value[2])sectors.add(value[0])},
+ STENCIL_TEST:856,GEQUAL:818,
+ enable(id){if(id===856){assert(!active);active=true;prev=99}},
+ disable(id){if(id===856){assert(active);active=false;batches++}},
+ stencilFunc(op,zoom){assert(active&&op===818&&zoom<prev);prev=zoom},
+ getContextAttributes:()=>({stencil:true}),getExtension:()=>({}),getParameter:()=> 'SwiftShader',bufferData:(t,data)=>assert(data.every(Number.isFinite))},{get:(o,k)=>o[k]||(()=>true)})
+for(let f of ['geo','world','runways'])new Function(...Object.keys(sandbox),fs.readFileSync(__dirname+'/../'+f+'.js','utf8'))(...Object.values(sandbox))
+run("geo=window.SkylineGeo;webgl=window.SkylineWorld.create({after:()=>{},getContext:()=>gl,clientWidth:900,clientHeight:500});function select(dep,arr,aircraft){setup({dep,arr,aircraft,start:'ground',weather:'clear',quick:true});endRamp();return webgl.preflight(route)}")
+sandbox.window.SkylineGeo.mappedFeatures=async(lat,lon)=>Array.from({length:380},(_,id)=>{
+ const x=lon+(id%20-10)*.00085,y=lat+((id/20|0)-10)*.00059
+ return {id,tags:{height:10+id%22},geometry:[[0,0],[1,0],[1,1],[0,1],[0,0]].map(([u,v])=>({lat:y+u*.00034,lon:x+v*.00048}))}
+})
+async function test(){
+const p=run("select('JFK','BOS','trainer')")
+console.log('tasks',p.total,p.zones.length)
+while(p.status==='loading')await new Promise(r=>setTimeout(r,20))
+console.log('ready',p.status,p.done,p.total,requests,p.zones.map(v=>[v.key,v.tiles.length]))
+assert.equal(p.status,'ready')
+assert.equal(p.done,p.total)
+const before=requests
+sandbox.performance.getEntriesByType=()=>[]
+
+run("function cross(d,orbit){s.orbit=orbit;const q=route.short;s.x=q.ox+q.ux*d;s.z=q.oz+q.uz*d;s.alt=q.base+500;s.hdg=route.bearing;camera=1;render();return globePoint()}")
+run("Object.assign($('routeBackup'),{clientWidth:230,clientHeight:145,hidden:false});routeStatus()")
+
+assert(p.atlas?.far)
+run("s.tilt=.5;s.chaseZoom=1.75")
+const t=performance.now()
+for(let j=0;j<60;j++){
+run('cross('+(p.route.short.length*j/60)+',-.42)')
+assert(run("webgl.frameSource().id==='perspective'"))
+}
+console.log('ms/frame',(performance.now()-t)/60)
+}
+test().catch(e=>{console.error(e);process.exitCode=1})
