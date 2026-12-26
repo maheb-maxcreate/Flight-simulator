@@ -454,6 +454,7 @@ function planeGeometry(m,type,state={}){
  strip(points,normals,shader||(()=>[color,mat]),mat)
  }
  function tube(a,b,width,col=alloy,mat=13,count=8,end=width){
+ if(state.lite)count=Math.max(6,Math.ceil(count*.61))
  const axis=unit(b.map((v,j)=>v-a[j])),u=unit(cross(axis,Math.abs(axis[1])>.95?[1,0,0]:[0,1,0])),v=cross(axis,u)
  let p=[[],[]],n=[[],[]]
  for(let j=0;j<=count;j++){
@@ -472,8 +473,9 @@ function planeGeometry(m,type,state={}){
  [-.5,.075,.078,.38],[-.485,.14,.166,.34],[-.45,.33,.36,.29],[-.4,.62,.641,.18],[-.355,.82,.82,.09],[-.305,.957,.95,.02],[-.255,1,1,0],[-.12,1,1,0],[0,1,1,0],[.115,1,1,0],[.22,1,1,0],[.315,1,1,0],[.35,.99,.99,0],[.38,.956,.957,.005],[.407,.895,.89,-.01],[.43,.815,.775,-.065],[.45,.716,.63,-.145],[.47,.567,.479,-.19],[.485,.409,.344,-.198],[.495,.249,.21,-.196],[.499,.13,.116,-.19],[.5,.012,.012,-.19]
  ]
  const rows=profile.map(([z,w,h,y])=>[L*z,r*w,r*h,r*y])
- loft(0,0,0,rows,48,paint,11,(i,j)=>{
- const a=sin(tau*(j+.5)/48),z=profile[i][0]
+ const sides=state.lite?28:48
+ loft(0,0,0,rows,sides,paint,11,(i,j)=>{
+ const a=sin(tau*(j+.5)/sides),z=profile[i][0]
  return [mil&&z>=.31?[.32,.355,.38]:!mil&&!cargo&&a<-.45?navy:paint,11]
  })
  function section(z){
@@ -485,8 +487,9 @@ function planeGeometry(m,type,state={}){
  return [side*r*(w*Math.sqrt(Math.max(.001,1-((h-y)/v)**2))+delta),h*r,z*L]
  }
  function band(side,start,end,base,height,col){
- for(let i=0;i<80;i++){
- const a=start+(end-start)*i/80,b=a+(end-start)/80
+ const steps=state.lite?38:80
+ for(let i=0;i<steps;i++){
+ const a=start+(end-start)*i/steps,b=a+(end-start)/steps
  const at=(z,f)=>skin(side,z,base(z)+height*f)
  m.quad(at(a,0),at(b,0),at(b,1),at(a,1),col,11)
  }
@@ -510,7 +513,7 @@ function planeGeometry(m,type,state={}){
  function engine(x,y,z,radius,length,isProp){
  const t=radius
  const rows=[[-.52,.5],[-.42,.65],[-.26,.705],[-.24,.846],[-.08,.933],[.1,1],[.29,1.01],[.43,.99],[.483,.954],[.5,.897],[.49,.832],[.445,.81],[.27,.804]]
- loft(x,y,z,rows.map(([u,w])=>[length*u,t*w,t*w]),32,paint,11,(i)=>[i<3?carbon:i>=8&&i<=10?chrome:i>10?[.155,.17,.185]:isProp||mil||cargo?paint:navy,i<3||i>=8?13:11])
+ loft(x,y,z,rows.map(([u,w])=>[length*u,t*w,t*w]),state.lite?20:32,paint,11,(i)=>[i<3?carbon:i>=8&&i<=10?chrome:i>10?[.155,.17,.185]:isProp||mil||cargo?paint:navy,i<3||i>=8?13:11])
  for(const dir of [-1,1]){
  let depth=z+(dir<0?-.521:.275)*length,rr=t*(dir<0?.5:.804)
  tube([x,y,depth],[x,y,depth-.008*dir*length],rr,carbon,14,26,.001)
@@ -1649,10 +1652,11 @@ function buildAirports(route,terrain,s,ends){let key=ends.join(',')+':'+route.a[
  upload('airport',m);upload('lights',l)
  }
  function buildPlane(s,type){
- const key=[type,s.gear,s.flaps,s.ground].join(':')
+ const lite=!s.sharp&&smoothed>95&&!s.ramp&&s.time>0
+ const key=[type,s.gear,s.flaps,s.ground,lite].join(':')
  if(key!==airplane.key){
  const m=new Mesh()
- airplane={key,...planeGeometry(m,type,s)}
+ airplane={key,...planeGeometry(m,type,{...s,lite})}
  upload('plane',m)
  }
  const a=s.hdg*R,b=s.pitch*R,c=s.roll*R
@@ -2377,8 +2381,9 @@ function monument(m,kind,x,y,z,h,code){
  g.beginPath();g.moveTo(cx-side*k,0);g.lineTo(cx-side*k,h);g.lineWidth=2;g.strokeStyle='#59ffff';g.stroke()
  g.font='bold 13px system-ui'
  const label=scene.name+'   ·   '+String(Math.round(s.hdg)%360).padStart(3,'0')+'°'
- g.fillStyle='#061523da';g.fillRect(5,5,g.measureText(label).width+16,22)
- g.fillStyle='#fff';g.fillText(label,13,21)
+ const badge=Math.min(w-10,g.measureText(label).width+16)
+ g.fillStyle='#061523da';g.fillRect(w-badge-5,h-51,badge,22)
+ g.fillStyle='#fff';g.fillText(label,w-badge+3,h-35,badge-16)
  g.translate(cx,cy);g.rotate((s.hdg-route.bearing)*R)
  g.beginPath();g.moveTo(0,-14);g.lineTo(10,11);g.lineTo(0,6);g.lineTo(-10,11);g.closePath()
  g.strokeStyle='#102237';g.lineWidth=3;g.stroke();g.fill();g.restore()
@@ -2535,7 +2540,19 @@ function monument(m,kind,x,y,z,h,code){
  draw('cabin');movingControls(s,type);draw('levers')
  }
  }
- return {render,controls,rampReady:true,preflight,clearPack,retryPack}
+ function copyFrame(context){
+ if(!gl.readPixels||!context.createImageData||gl.isContextLost?.())return false
+ const width=gl.drawingBufferWidth,height=gl.drawingBufferHeight
+ if(!width||!height)return false
+ const pixels=new Uint8Array(width*height*4)
+ gl.readPixels(0,0,width,height,gl.RGBA,gl.UNSIGNED_BYTE,pixels)
+ const frame=context.createImageData(width,height),stride=width*4
+ for(let y=0;y<height;y++)frame.data.set(pixels.subarray(y*stride,(y+1)*stride),(height-y-1)*stride)
+ if(!pixels.some((v,i)=>i%4!==3&&v>8))return false
+ context.putImageData(frame,0,0)
+ return true
+ }
+ return {render,copyFrame,controls,rampReady:true,preflight,clearPack,retryPack}
 }
 window.SkylineWorld={create,locationAt,ground,buildings,coverage(route,s){
  if(preparePhotos(route,s))return 'ready'
