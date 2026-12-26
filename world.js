@@ -333,12 +333,12 @@ function create(canvas){
  if(route.runways.some(r=>r!==v&&window.SkylineGeo.contains(r,x,z,12)))continue
  m.box(x-4,base,z-1,8,5,2,[.12,.12,.11],2);m.box(x-4,base+5,z-1,8,.6,2,[.98,.76,.12],2)
  }
- for(let j=0;j<84;j++){
- let [x,z]=loc(310+j*112+random(j,3)*55,side*(315+random(j,68)*540))
+ for(let j=0;j<51;j++){
+ let [x,z]=loc(310+j*185+random(j,3)*55,side*(315+random(j,68)*540))
  if(route.runways.some(r=>window.SkylineGeo.contains(r,x,z,170)))continue
  let h=9+random(j,26)*26
  m.box(x-1,base,z-1,2,h*.59,2,[.22,.17,.12],4)
- for(let k=0;k<2;k++)m.ellipsoid(x+k*h*.13,base+h*(.59+.23*k),z,h*.29,h*.36,h*.32,[.12+.045*k,.23+random(j,42)*.11,.1],4,6,4)
+ for(let k=0;k<2;k++)m.ellipsoid(x+k*h*.13,base+h*(.59+.23*k),z,h*.29,h*.36,h*.32,[.12+.045*k,.23+random(j,42)*.11,.1],4,5,3)
  }
  for(let j=0;j<13;j++){
  let [x,z]=loc(700+j*510,side*(1250+random(j,side)*560))
@@ -378,7 +378,7 @@ function buildAirports(route,terrain,s){let key=route.a[0]+route.b[0]+(route.sho
  if(['b737','b747','a320','cj4','g650'].includes(type))m.quad([x,1,-len*.05],[x+side*r*.29,r*1.22,-len*.11],[x+side*r*.29,r*1.22,-len*.14],[x,1,-len*.12],[.08,.29,.49],2)
  }
 }let m=new Mesh(),a=s.hdg*R,b=s.pitch*R,c=s.roll*R;for(let i=0;i<airplane.mesh.v.length;i+=10){let [x,y,z,nx,ny,nz,rr,gg,bb,mat]=airplane.mesh.v.slice(i,i+10);function rot(x,y,z){let xx=x*cos(c)+y*sin(c),yy=-x*sin(c)+y*cos(c),zz=z;let y2=yy*cos(b)+zz*sin(b),z2=-yy*sin(b)+zz*cos(b);return[xx*cos(a)+z2*sin(a),y2,-xx*sin(a)+z2*cos(a)]}let p=rot(x,y,z),n=rot(nx,ny,nz);m.v.push(p[0]+s.x,p[1]+s.alt+airplane.body*1.87-3.25,p[2]+s.z,...n,rr,gg,bb,7)}upload('plane',m)}
- let cityRoute=null,streets=[],trafficFrame=-1
+ let resolution=1,lastDraw=0,smoothed=16;let cityRoute=null,streets=[],trafficFrame=-1
  function cityBlocks(route,terrain){
  if(cityRoute===route||!window.SkylineGeo)return
  cityRoute=route;streets=[];trafficFrame=-1
@@ -431,13 +431,13 @@ function buildAirports(route,terrain,s){let key=route.a[0]+route.b[0]+(route.sho
  upload('city',m)
  }
  function drive(s){
- let tick=Math.floor(s.time*14)
+ let tick=Math.floor(s.time*12)
  if(tick!==trafficFrame){
  trafficFrame=tick
  let cars=new Mesh(),colors=[[.78,.12,.08],[.9,.89,.84],[.11,.19,.28],[.82,.59,.17],[.36,.44,.49]]
  for(let {x,z,y,dx,dz,id} of streets){
- if(Math.hypot(x-s.x,z-s.z)>6200)continue
- let sign=id%2?1:-1,dist=((tick/14*(31+id%13)+id*197)%350)
+ if(Math.hypot(x-s.x,z-s.z)>5000)continue
+ let sign=id%2?1:-1,dist=((tick/12*(31+id%13)+id*197)%350)
  if(sign<0)dist=350-dist
  let px=x+dx*dist+dz*sign*7,pz=z+dz*dist-dx*sign*7
  cars.box(px-4-dx*5,y+.4,pz-4-dz*5,8+dx*10,4,8+dz*10,colors[id%5],2)
@@ -544,12 +544,12 @@ function buildAirports(route,terrain,s){let key=route.a[0]+route.b[0]+(route.sho
  m.v[i+2]-=s.pitch*.68
  }
  let offset=fighter?-82:Math.min(w-52,100)
- box(offset-23,-221,6,60,145,178,rim)
+ box(offset-23,-221,6,60,99,154,rim)
  for(let i=0;i<eng;i++){
  let x=offset-15+i*(44/eng)
- box(x,-76,70,6,1,64,dark)
- box(x,-76,78+s.throttle*46,4,21,5,light)
- box(x-2,-58,74+s.throttle*46,10,7,13,id===0?[.79,.12,.08]:dark)
+ box(x,-122,70,6,1,64,dark)
+ box(x,-122,78+s.throttle*46,4,21,5,light)
+ box(x-2,-104,74+s.throttle*46,10,7,13,id===0?[.79,.12,.08]:dark)
  }
  upload('levers',m)
  }
@@ -562,7 +562,7 @@ function buildAirports(route,terrain,s){let key=route.a[0]+route.b[0]+(route.sho
  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR)
  }
  gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,atlas);gl.uniform1i(u(world,'panel'),1)
- let tick=Math.floor(s.time*12)+':'+s.engine+':'+s.battery+':'+s.avionicsPower
+ let tick=Math.floor(s.time*8)+':'+s.engine+':'+s.battery+':'+s.avionicsPower
  if(panelTime!==tick||cabinKey!==type){
  panelTime=tick
  let g=screen.getContext('2d'),W=1536/count,H=384,green=id===8||id===9?'#70ff94':id===4?'#ffbe77':'#7be9ff'
@@ -615,7 +615,12 @@ function buildAirports(route,terrain,s){let key=route.a[0]+route.b[0]+(route.sho
  gl.activeTexture(gl.TEXTURE0)
  }
  function render(s,route,camera,type,terrain){
- const w=canvas.clientWidth,h=canvas.clientHeight,d=Math.min(window.devicePixelRatio||1,2,Math.max(1,2100/w));if(w<3||h<3)return;if(canvas.width!==Math.round(w*d)||canvas.height!==Math.round(h*d)){canvas.width=Math.round(w*d);canvas.height=Math.round(h*d)}gl.viewport(0,0,canvas.width,canvas.height);
+ const stamp=performance.now()
+ if(lastDraw&&stamp>lastDraw){smoothed=.85*smoothed+.15*Math.min(250,stamp-lastDraw)
+ if(smoothed>54)resolution=Math.max(.64,resolution-.09)
+ else if(smoothed<23)resolution=Math.min(1,resolution+.025)}
+ lastDraw=stamp
+ const w=canvas.clientWidth,h=canvas.clientHeight,d=Math.min(window.devicePixelRatio||1,1.6,Math.max(1,1700/w))*resolution;if(w<3||h<3)return;if(canvas.width!==Math.round(w*d)||canvas.height!==Math.round(h*d)){canvas.width=Math.round(w*d);canvas.height=Math.round(h*d)}gl.viewport(0,0,canvas.width,canvas.height);
  if(window.SkylineGeo&&!route.short){let loc=window.SkylineGeo.unproject(s.x,s.z,route.a);window.SkylineGeo.updateElevation(...loc);let ver=window.SkylineGeo.elevationRevision();if(ver!==null&&ver!==demVersion){demVersion=ver;for(let e of tileCache.values()){if(e.buffer)gl.deleteBuffer(e.buffer);imageryMesh(e,route,terrain)}}}let a=s.hdg*R,b=s.pitch*R,c=s.roll*R,external=camera===1,eye=[s.x,s.alt+5,s.z];
  if(external){let len=fleet[type]?.[0]||(type==='jet'?103:type==='twin'?72:28),dist=len*1.37;a+=s.orbit||0;b=-(s.tilt||.24);eye=[s.x-sin(a)*dist*cos(b),s.alt+len*.025-dist*sin(b),s.z-cos(a)*dist*cos(b)];c*=.16}
  let forward=[sin(a)*cos(b),sin(b),cos(a)*cos(b)],right0=[cos(a),0,-sin(a)],up0=[-sin(a)*sin(b),cos(b),-cos(a)*sin(b)];
