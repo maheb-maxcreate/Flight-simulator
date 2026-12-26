@@ -965,6 +965,30 @@ function create(canvas){
  function packedPhoto(url){
  return new Promise(resolve=>fetchPhoto(url,resolve))
  }
+ let detailCanvas
+ function enhance(img){
+ if(!img.naturalWidth||img.width!==256||img.height!==256)return img
+ try{
+ if(!detailCanvas){
+ detailCanvas=document.createElement('canvas')
+ detailCanvas.width=detailCanvas.height=256
+ }
+ const g=detailCanvas.getContext('2d',{willReadFrequently:true})
+ g.drawImage(img,0,0)
+ const frame=g.getImageData(0,0,256,256),a=frame.data
+ const light=new Uint8Array(65536)
+ for(let i=0,j=0;i<65536;i++,j+=4)light[i]=(a[j]*3+a[j+1]*6+a[j+2]+5)/10
+ for(let y=1;y<255;y++)for(let i=y*256+1,end=i+254;i<end;i++){
+ const l=light[i],v=light[i-1],w=light[i+1],u=light[i-256],t=light[i+256]
+ const diff=(4*l-u-t-v-w)*.176
+ const gain=Math.max(-15,Math.min(15,diff))
+ const j=i*4
+ a[j]+=gain;a[j+1]+=gain;a[j+2]+=gain
+ }
+ g.putImageData(frame,0,0)
+ return detailCanvas
+ }catch{return img}
+ }
  async function fillTile(job,e){
  let img=await packedPhoto(e.url)
  if(!img&&!job.cancelled){
@@ -987,7 +1011,7 @@ function create(canvas){
  const tex=gl.createTexture()
  if(!tex)throw Error('Unable to allocate scenery texture')
  gl.bindTexture(gl.TEXTURE_2D,tex)
- gl.texImage2D(gl.TEXTURE_2D,0,gl.RGB,gl.RGB,gl.UNSIGNED_SHORT_5_6_5,img)
+ gl.texImage2D(gl.TEXTURE_2D,0,gl.RGB,gl.RGB,gl.UNSIGNED_SHORT_5_6_5,e.zoom>=16?enhance(img):img)
  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR)
  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE)
  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE)
@@ -995,7 +1019,7 @@ function create(canvas){
  gl.generateMipmap(gl.TEXTURE_2D)
  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR)
  }else gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR)
- if(aniso)gl.texParameterf(gl.TEXTURE_2D,aniso.TEXTURE_MAX_ANISOTROPY_EXT,filterLevel)
+ if(aniso&&e.zoom>=14)gl.texParameterf(gl.TEXTURE_2D,aniso.TEXTURE_MAX_ANISOTROPY_EXT,e.zoom>=16?filterLevel:2)
  e.texture=tex;e.status='ready'
  }
  async function loadPack(job){
@@ -1093,6 +1117,7 @@ function create(canvas){
  }
  let entries=scene?scene.tiles:updateTiles(s,route,terrain),ready=entries.filter(v=>v.status==='ready').sort((a,b)=>a.zoom-b.zoom)
  for(const e of ready)if(!e.buffer)imageryMesh(e,route,terrain)
+ if(scene)ready.reverse()
  if(base)ready.unshift(underlay)
  if(ready.length){gl.useProgram(imagery);for(let [n,v] of Object.entries(uniform))vec(imagery,n,v);for(let [n,v] of Object.entries(scalar))f(imagery,n,v);gl.uniform1i(u(imagery,'tile'),0);gl.activeTexture(gl.TEXTURE0);gl.enable(gl.POLYGON_OFFSET_FILL);for(let e of ready){gl.polygonOffset(0,-1);gl.bindTexture(gl.TEXTURE_2D,e.texture);gl.bindBuffer(gl.ARRAY_BUFFER,e.buffer);let p=gl.getAttribLocation(imagery,'pos'),t=gl.getAttribLocation(imagery,'uv');gl.enableVertexAttribArray(p);gl.enableVertexAttribArray(t);gl.vertexAttribPointer(p,3,gl.FLOAT,false,20,0);gl.vertexAttribPointer(t,2,gl.FLOAT,false,20,12);gl.drawArrays(gl.TRIANGLES,0,e.count);gl.disableVertexAttribArray(p);gl.disableVertexAttribArray(t)}gl.disable(gl.POLYGON_OFFSET_FILL)}
  let credits=new Set(base?.sources||[])
