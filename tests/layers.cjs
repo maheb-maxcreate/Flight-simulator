@@ -1,0 +1,38 @@
+const fs=require('fs'),vm=require('vm'),assert=require('assert');const html=fs.readFileSync(require('path').join(__dirname,'../index.html'),'utf8'), source=html.split('<script>')[1].split('</script>')[0];
+const noop=()=>{};const g=new Proxy({canvas:null,measureText:t=>({width:t.length*8}),createLinearGradient:()=>({addColorStop:noop})},{get:(o,k)=>k in o?o[k]:noop,set:(o,k,v)=>(o[k]=v,true)});
+const els={};const el=id=>els[id]??=( {id,value:'',textContent:'',style:{},classList:{toggle:noop},dataset:{},append:noop,addEventListener:noop,querySelector:()=>({textContent:''}),getBoundingClientRect:()=>({width:900,height:500,left:0,top:0}),getContext:()=>new Proxy({...g,canvas:els[id]},{get:(o,k)=>k in o?o[k]:noop,set:(o,k,v)=>(o[k]=v,true)})});
+const sandbox={console,Math,performance:{now:()=>0},devicePixelRatio:1,document:{getElementById:el,createElement:()=>el('option'+Math.random()),querySelectorAll:()=>[],addEventListener:noop},window:{addEventListener:noop},requestAnimationFrame:noop};vm.createContext(sandbox);
+vm.runInContext(source,sandbox);
+let run=code=>vm.runInContext(code,sandbox);
+let requests=0
+sandbox.document.createElement=()=>({getContext:()=>({drawImage:noop,getImageData:()=>({data:new Uint8Array(256*256*4)})})})
+sandbox.setTimeout=(f,n)=>n>3000?0:setImmediate(f)
+sandbox.clearTimeout=clearImmediate
+sandbox.window.fetch=noop
+sandbox.Image=class{set src(url){this.width=this.height=url.includes('bbox=')?1024:256;requests++;this.onload()}}
+sandbox.fetch=async()=>{requests++;return {ok:true,json:async()=>({elements:[{geometry:[{lat:0,lon:0},{lat:0,lon:0}],tags:{highway:'primary'}}]})}}
+let active=false,batches=0,prev
+sandbox.gl=new Proxy({STENCIL_TEST:856,GEQUAL:818,
+ enable(id){if(id===856){assert(!active);active=true;prev=99}},
+ disable(id){if(id===856){assert(active);active=false;batches++}},
+ stencilFunc(op,zoom){assert(active&&op===818&&zoom<prev);prev=zoom},
+ getContextAttributes:()=>({stencil:true}),getExtension:()=>null,bufferData:(t,data)=>assert(data.every(Number.isFinite))},{get:(o,k)=>o[k]||(()=>true)})
+for(let f of ['geo','world','runways'])vm.runInContext(fs.readFileSync(__dirname+'/../'+f+'.js','utf8'),sandbox)
+run("geo=window.SkylineGeo;webgl=window.SkylineWorld.create({getContext:()=>gl,clientWidth:900,clientHeight:500});function select(dep,arr,aircraft){setup({dep,arr,aircraft,start:'ground',weather:'clear',quick:true});endRamp();return webgl.preflight(route)}")
+async function test(){
+const p=run("select('JFK','BOS','trainer')")
+console.log('tasks',p.total,p.zones.length)
+while(p.status==='loading')await new Promise(r=>setTimeout(r,20))
+console.log('ready',p.status,p.done,p.total,requests,p.zones.map(v=>[v.key,v.tiles.length]))
+assert.equal(p.status,'ready')
+assert.equal(p.done,p.total)
+const before=requests
+sandbox.performance.getEntriesByType=()=>[]
+sandbox.document.createElement=()=>el('new'+Math.random())
+run('audit={tick:0,frames:0,gaps:0,seen:new Set()}')
+for(let i=0;i<160&&!run('audit.finished');i++){sandbox.performance.now=()=>i*1000;run('frame(performance.now())')}
+console.log(run("[$('checkStats').textContent,...audit.seen]"))
+assert(run('s.landed&&!audit.gaps&&audit.seen.size===16'))
+assert.equal(requests,before);assert(!active&&batches>100);console.log('Ordered terrain passes',batches)
+}
+test().catch(e=>{console.error(e);process.exitCode=1})
