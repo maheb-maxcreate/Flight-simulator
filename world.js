@@ -466,7 +466,7 @@ function monument(m,kind,x,y,z,h,code){
  beam(C,D,2.2,lit)
  for(let j=0;j<16;j++){
  let f=j/16,u=A[0]*(1-f)+B[0]*f,w=A[2]*(1-f)+B[2]*f
- ball(u,y0+t*.62,w,1.4,1.4,1.4,[1,.74,.34],9)
+ m.box(x+u-1.4,y+y0+t*.62,z+w-1.4,2.8,2.8,2.8,[1,.74,.34],9)
  }
  }
  }
@@ -923,12 +923,19 @@ function monument(m,kind,x,y,z,h,code){
  }
  gl.activeTexture(gl.TEXTURE0)
  }
+ let pausedFrame='',pausedAt=-Infinity
  function render(s,route,camera,type,terrain){
  const stamp=performance.now()
- if(lastDraw&&stamp>lastDraw){smoothed=.85*smoothed+.15*Math.min(250,stamp-lastDraw)
+ if(s.paused){
+ let key=[JSON.stringify(s),camera,type,canvas.clientWidth,canvas.clientHeight,cityVersion,activeLoads,tileQueue.length,window.SkylineGeo?.elevationRevision?.(),...Array.from(tileCache.values(),e=>e.status)].join('|')
+ if(key===pausedFrame&&route===cityRoute)return
+ if(route===cityRoute&&stamp-pausedAt<180)return
+ pausedFrame=key;pausedAt=stamp;lastDraw=0
+ }else{pausedFrame='';pausedAt=-Infinity}
+ if(!s.paused&&lastDraw&&stamp>lastDraw){smoothed=.85*smoothed+.15*Math.min(250,stamp-lastDraw)
  if(smoothed>54)resolution=Math.max(.64,resolution-.09)
  else if(smoothed<23)resolution=Math.min(1,resolution+.025)}
- lastDraw=stamp
+ lastDraw=s.paused?0:stamp
  const w=canvas.clientWidth,h=canvas.clientHeight,d=Math.min(window.devicePixelRatio||1,1.6,Math.max(1,1700/w))*resolution;if(w<3||h<3)return;if(canvas.width!==Math.round(w*d)||canvas.height!==Math.round(h*d)){canvas.width=Math.round(w*d);canvas.height=Math.round(h*d)}gl.viewport(0,0,canvas.width,canvas.height);
  if(window.SkylineGeo&&!route.short){let loc=window.SkylineGeo.unproject(s.x,s.z,route.a);window.SkylineGeo.updateElevation(...loc);let ver=window.SkylineGeo.elevationRevision();if(ver!==null&&ver!==demVersion){demVersion=ver;for(let e of tileCache.values()){if(e.buffer)gl.deleteBuffer(e.buffer);imageryMesh(e,route,terrain)}}}let a=s.hdg*R,b=s.pitch*R,c=s.roll*R,external=camera===1,eye=[s.x,s.alt+5,s.z];
  if(external){let len=fleet[type]?.[0]||(type==='jet'?103:type==='twin'?72:28),dist=len*(s.scenic?2.65:1.37);a+=s.orbit||0;b=-(s.tilt||.24);eye=[s.x-sin(a)*dist*cos(b),s.alt+len*.025-dist*sin(b),s.z-cos(a)*dist*cos(b)];c*=.16}
