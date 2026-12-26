@@ -1830,10 +1830,10 @@ function monument(m,kind,x,y,z,h,code){
  }
  let lastInset=-Infinity,insetKey=''
  function drawInset(s,route,terrain,stamp){
- const map=document.getElementById('routeBackup')
+ const map=typeof document==='undefined'?null:document.getElementById('routeBackup')
  if(!map||map.hidden||!map.clientWidth||!map.clientHeight)return
  const w=Math.min(canvas.width,Math.round(map.clientWidth*1.35)),h=Math.min(canvas.height,Math.round(map.clientHeight*1.35))
- const key=[scene.key,w,h].join(':')
+ const key=[scene?.key||route.a[0]+route.b[0],w,h].join(':')
  if(key===insetKey&&!s.paused&&stamp-lastInset<240)return
  insetKey=key;lastInset=stamp
  if(map.width!==w)map.width=w
@@ -1841,7 +1841,7 @@ function monument(m,kind,x,y,z,h,code){
  const a=route.bearing*R,k=.32,t=Math.sqrt(1-k*k)
  const height=clamp(3000+s.alt*.57,3000,7500)
  const forward=[sin(a)*k,-t,cos(a)*k],up=[sin(a)*t,k,cos(a)*t],right=[cos(a),0,-sin(a)]
- const eye=[s.x-height*forward[0]/t,route.short.base+height,s.z-height*forward[2]/t]
+ const eye=[s.x-height*forward[0]/t,(route.short?.base??terrain(s.x,s.z))+height,s.z-height*forward[2]/t]
  const uniforms={forward,right,up,eye,fog:[.69,.8,.89],shadowPos:[0,0,.001],shadowAxis:[0,1,.001]}
  const scalars={aspect:w/h,focal:1.66,visibility:94000,night:0,storm:0}
  gl.viewport(0,0,w,h);gl.disable(gl.BLEND);gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL)
@@ -1850,12 +1850,12 @@ function monument(m,kind,x,y,z,h,code){
  gl.useProgram(world)
  for(const [name,v] of Object.entries({...uniforms,sun:[.7,.58,.41]}))vec(world,name,v)
  for(const [name,v] of Object.entries({...scalars,sceneryFade:1,ambient:.62,lightsOn:0}))f(world,name,v)
- if(!scene.stop)draw('airport')
+ if(!scene?.stop)draw('airport')
  draw('city')
  const g=map.getContext('2d')
  g.drawImage(canvas,0,canvas.height-h,w,h,0,0,w,h)
  gl.viewport(0,0,canvas.width,canvas.height)
- const q=route.short,side=(s.x-q.ox)*q.uz-(s.z-q.oz)*q.ux
+ const q=route.short,side=q?(s.x-q.ox)*q.uz-(s.z-q.oz)*q.ux:s.x*cos(a)-s.z*sin(a)
  g.save();g.strokeStyle='#64fcfa';g.lineWidth=2
  g.beginPath()
  for(const y of [0,h]){
@@ -1867,7 +1867,7 @@ function monument(m,kind,x,y,z,h,code){
  g.fillStyle='#fff';g.strokeStyle='#102537';g.lineWidth=2
  g.beginPath();g.moveTo(0,-14);g.lineTo(9,10);g.lineTo(0,6);g.lineTo(-9,10);g.closePath();g.fill();g.stroke();g.restore()
  g.font='bold 15px system-ui';g.fillStyle='#061523dc'
- const text=scene.name+'   ·   '+Math.round(s.hdg)+'°'
+ const text=(scene?.name||route.a[0]+' → '+route.b[0])+'   ·   '+Math.round(s.hdg)+'°'
  g.fillRect(5,h-51,g.measureText(text).width+14,23)
  g.fillStyle='#fff';g.fillText(text,12,h-34)
  }
@@ -1895,7 +1895,7 @@ function monument(m,kind,x,y,z,h,code){
  preparePhotos(route,s)
  }
  if(s.paused){
- let key=[scene?document.getElementById('routeBackup')?.clientWidth:0,sheet?.key,JSON.stringify(s),camera,type,canvas.clientWidth,canvas.clientHeight,cityVersion,structureRevision,activeLoads,tileQueue.length,demVersion,...Array.from(tileCache.values(),e=>e.status)].join('|')
+ let key=[typeof document==='undefined'?0:document.getElementById('routeBackup')?.clientWidth,sheet?.key,JSON.stringify(s),camera,type,canvas.clientWidth,canvas.clientHeight,cityVersion,structureRevision,activeLoads,tileQueue.length,demVersion,...Array.from(tileCache.values(),e=>e.status)].join('|')
  if(key===pausedFrame&&(scene||route===cityRoute))return
  if(route===cityRoute&&stamp-pausedAt<180)return
  pausedFrame=key;pausedAt=stamp;lastDraw=0
@@ -1905,7 +1905,7 @@ function monument(m,kind,x,y,z,h,code){
  else if(smoothed<23)resolution=Math.min(1,resolution+.025)}
  lastDraw=s.paused?0:stamp
  const w=canvas.clientWidth,h=canvas.clientHeight,d=Math.min(window.devicePixelRatio||1,1.6,Math.max(1,1700/w))*resolution;if(w<3||h<3)return;if(canvas.width!==Math.round(w*d)||canvas.height!==Math.round(h*d)){canvas.width=Math.round(w*d);canvas.height=Math.round(h*d)}gl.viewport(0,0,canvas.width,canvas.height);
- if(scene)drawInset(s,route,terrain,stamp)
+ if(scene||!s.ramp&&!route.short&&geo)drawInset(s,route,terrain,stamp)
  let a=s.hdg*R,b=s.pitch*R,c=s.roll*R,external=camera===1,eye=[s.x,s.alt+5,s.z];
  if(external){let len=fleet[type]?.[0]||(type==='jet'?103:type==='twin'?72:28),dist=s.wide?Math.max(1450,len*8):Math.max(len,fleet[type][1])*(s.scenic?2.65:(s.chaseZoom||1.47));a+=s.orbit||0;b=-(s.tilt||.24);eye=[s.x-sin(a)*dist*cos(b),s.alt+fleet[type][2]*2.15-5-dist*sin(b),s.z-cos(a)*dist*cos(b)];c*=.16}
  let forward=[sin(a)*cos(b),sin(b),cos(a)*cos(b)],right0=[cos(a),0,-sin(a)],up0=[-sin(a)*sin(b),cos(b),-cos(a)*sin(b)];
