@@ -1,0 +1,31 @@
+const {chromium}=require('playwright-core')
+const assert=require('node:assert/strict')
+const fs=require('node:fs')
+async function main(){
+ const browser=await chromium.launch({channel:'chrome',headless:true,args:['--enable-unsafe-swiftshader']})
+ try{
+ const page=await browser.newPage({viewport:{width:1280,height:800}})
+ page.on('pageerror',e=>console.error(e.message))
+ const version=fs.readFileSync('index.html','utf8').match(/FLIGHT SIMULATOR · ([\d.]+)/)[1]
+ const url='https://maheb-maxcreate.github.io/Flight-simulator/?flightcheck=JFK-BOS&build='+version
+ for(let i=0;i<6;i++){
+ await page.goto(url,{waitUntil:'domcontentloaded'})
+ if(await page.getByText('FLIGHT SIMULATOR · '+version).isVisible())break
+ await new Promise(r=>setTimeout(r,15000))
+ }
+ await page.getByText('FLIGHT SIMULATOR · '+version).waitFor({timeout:5000})
+ const output=page.locator('#checkStats')
+ try{await page.locator('#check.finished').waitFor({timeout:550000})}
+ finally{console.log((await page.locator('body').innerText()).slice(0,900))}
+ const report=await output.innerText()
+ const fps=Number(report.match(/([.\d]+) FPS/)?.[1])
+ const count=await page.locator('#shots button canvas').count()
+ if(process.env.GITHUB_STEP_SUMMARY)fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY,'JFK to BOS · '+version+' · 1280 × 800 Chrome\n\n'+report+'\n\n'+count+' captures\n')
+ assert.match(report,/Stopped .*landing/)
+ assert.equal(count,16)
+ assert.match(report,/· 0 missing tiles · 0 new resources/)
+ assert.match(report,/· 0 frames without zoom 16/)
+ assert.ok(fps>=35,'Measured '+fps+' FPS, target 35 FPS')
+ }finally{await browser.close()}
+}
+main().catch(e=>{console.error(e);process.exitCode=1})
