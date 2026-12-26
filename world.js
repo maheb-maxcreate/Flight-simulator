@@ -884,10 +884,10 @@ function create(canvas){
  if(!pack)return
  pack.cancelled=true
  for(const z of pack.zones){
- for(const e of z.tiles)disposeTile(e)
+ for(const e of z.tiles){if(e.shared)e.texture=null;disposeTile(e)}
  for(const b of Object.values(z.mesh))gl.deleteBuffer(b.buffer)
  }
- pack=null;scene=null;routeKey='';cityRoute=null;pausedFrame=''
+ pack=null;scene=null;routeKey='';cityRoute=null;pausedFrame='';insetKey=''
  }
  function retryPack(){
  if(!pack||!['retry','partial'].includes(pack.status))return
@@ -949,11 +949,17 @@ function create(canvas){
  }
  z.tiles.sort((a,b)=>a.zoom-b.zoom)
  }
- job.tasks.sort((a,b)=>a.zoom-b.zoom)
- job.dem=geo.warmElevation(samples)
- job.airports=[geo.airportFeatures(route.a),geo.airportFeatures(route.b)]
- job.total=job.tasks.length+job.zones.length*2+job.dem.length+2
- loadPack(job).catch(e=>{if(!job.cancelled){console.warn(e);job.status='retry'}})
+ const assets=new Map()
+ for(const e of job.tasks){
+ const item=assets.get(e.url)
+ if(item){item.copies.push(e);e.shared=true}
+ else assets.set(e.url,{e,copies:[]})
+ }
+ job.queue=Array.from(assets.values()).sort((a,b)=>a.e.zoom-b.e.zoom)
+ job.samples=samples
+ job.stage='Checking satellite coverage'
+ job.total=job.queue.length+job.zones.length*2+3
+ loadPack(job).catch(e=>{if(!job.cancelled){console.warn(e);job.cancelled=true;job.status='retry'}})
  return job
  }
  function packedPhoto(url){
@@ -963,8 +969,14 @@ function create(canvas){
  let img=await packedPhoto(e.url)
  if(!img&&!job.cancelled){
  if(e.zoom<=9){
+ if(e.id==='USGS'){
+ img=await packedPhoto(satellite(e.zoom,e.col,e.y))
+ if(img)e.id='SENTINEL'
+ }
+ if(!img&&!job.cancelled){
  img=await packedPhoto(blueMarble(e.zoom,e.col,e.y))
  if(img)e.id='NASA'
+ }
  }else if(e.id!=='SENTINEL'&&e.zoom<=14){
  img=await packedPhoto(satellite(e.zoom,e.col,e.y))
  if(img)e.id='SENTINEL'
@@ -973,6 +985,7 @@ function create(canvas){
  if(job.cancelled)return
  if(!img){job.miss++;return}
  const tex=gl.createTexture()
+ if(!tex)throw Error('Unable to allocate scenery texture')
  gl.bindTexture(gl.TEXTURE_2D,tex)
  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGB,gl.RGB,gl.UNSIGNED_SHORT_5_6_5,img)
  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR)
@@ -986,14 +999,27 @@ function create(canvas){
  e.texture=tex;e.status='ready'
  }
  async function loadPack(job){
- let head=0,index=0
- async function load(){
- while(!job.cancelled&&head<job.tasks.length){
- const e=job.tasks[head++]
+ let head=0,index=0,blocked=false
+ async function load(limit){
+ while(!blocked&&!job.cancelled&&head<limit){
+ const {e,copies}=job.queue[head++]
  if(!e.texture)await fillTile(job,e)
+ if(job.cancelled)return
+ for(const t of copies){t.texture=e.texture;t.status=e.status;t.id=e.id}
+ if(e.zoom===9&&!e.texture)blocked=true
  job.done++
+ if(job.done%12===0)await new Promise(r=>setTimeout(r,0))
  }
  }
+ const base=job.queue.findIndex(a=>a.e.zoom!==9)
+ await Promise.all(Array.from({length:6},()=>load(base)))
+ if(job.cancelled)return
+ if(blocked){job.status='retry';return}
+ const geo=window.SkylineGeo
+ job.stage='Loading detailed imagery'
+ job.dem=geo.warmElevation(job.samples)
+ job.airports=[geo.airportFeatures(job.route.a),geo.airportFeatures(job.route.b)]
+ job.samples=null
  async function cities(){
  while(!job.cancelled&&index<job.zones.length){
  const z=job.zones[index++]
@@ -1005,12 +1031,12 @@ function create(canvas){
  job.done++
  }
  }
- await Promise.all([...Array.from({length:6},load),cities(),cities()])
+ await Promise.all([...Array.from({length:6},()=>load(job.queue.length)),cities(),cities()])
  if(job.cancelled)return
  job.stage='Preparing terrain and airports'
  while(!job.cancelled&&[...job.dem,...job.airports].some(v=>v.status==='loading'||v.z&&!v.heights&&!v.error))await new Promise(r=>setTimeout(r,80))
  if(job.cancelled)return
- job.done+=job.dem.length+2
+ job.done+=3
  job.featureMiss+=job.airports.filter(a=>a.status!=='ready').length+job.dem.filter(e=>e.error).length
  const route=job.route
  for(const z of job.zones){
@@ -1024,7 +1050,7 @@ function create(canvas){
  for(let i=0;i<z.tiles.length;i++){
  const e=z.tiles[i]
  if(e.texture)imageryMesh(e,route,floor)
- if(i%10===9)await new Promise(r=>setTimeout(r,0))
+ if(i%6===5)await new Promise(r=>setTimeout(r,0))
  if(job.cancelled)return
  }
  const ends=z.stop?[]:[Number(z.arrival)]
@@ -1347,7 +1373,7 @@ function monument(m,kind,x,y,z,h,code){
  blocks.set(code,[])
  if(typeof fetch==='undefined')return []
  const q='[out:json][timeout:15];(way["building"]["height"](around:950,'+lat+','+lon+');way["building"]["building:levels"](around:700,'+lat+','+lon+');way["highway"~"^(primary|secondary|tertiary)$"](around:1000,'+lat+','+lon+'););out geom 550;'
- pendingBlocks.set(code,fetch('https://overpass.private.coffee/api/interpreter?data='+encodeURIComponent(q),{credentials:'omit',signal:typeof AbortSignal!=='undefined'&&AbortSignal.timeout?AbortSignal.timeout(14000):undefined}).then(r=>r.ok?r.json():null).then(data=>{
+ pendingBlocks.set(code,window.SkylineGeo.fetchFeatures(q,14000).then(data=>{
  let result=(data?.elements||[]).filter(e=>e.geometry?.length>1&&e.geometry.length<110)
  if(result.length){blocks.set(code,result);cityVersion++}
  }).catch(()=>{}).finally(()=>pendingBlocks.delete(code)))
@@ -1783,7 +1809,7 @@ function monument(m,kind,x,y,z,h,code){
  if(!map||map.hidden||!map.clientWidth||!map.clientHeight)return
  const w=Math.min(canvas.width,Math.round(map.clientWidth*1.35)),h=Math.min(canvas.height,Math.round(map.clientHeight*1.35))
  const key=[scene.key,w,h].join(':')
- if(key===insetKey&&stamp-lastInset<240)return
+ if(key===insetKey&&!s.paused&&stamp-lastInset<240)return
  insetKey=key;lastInset=stamp
  if(map.width!==w)map.width=w
  if(map.height!==h)map.height=h
@@ -1845,7 +1871,7 @@ function monument(m,kind,x,y,z,h,code){
  }
  if(s.paused){
  let key=[scene?document.getElementById('routeBackup')?.clientWidth:0,sheet?.key,JSON.stringify(s),camera,type,canvas.clientWidth,canvas.clientHeight,cityVersion,structureRevision,activeLoads,tileQueue.length,demVersion,...Array.from(tileCache.values(),e=>e.status)].join('|')
- if(key===pausedFrame&&route===cityRoute)return
+ if(key===pausedFrame&&(scene||route===cityRoute))return
  if(route===cityRoute&&stamp-pausedAt<180)return
  pausedFrame=key;pausedAt=stamp;lastDraw=0
  }else{pausedFrame='';pausedAt=-Infinity}
