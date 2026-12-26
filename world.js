@@ -903,12 +903,12 @@ function create(canvas){
  const gl=canvas.getContext('webgl',{alpha:false,stencil:true,antialias:false,powerPreference:'high-performance',preserveDrawingBuffer:false});
  if(!gl)return null;
  const debugGPU=gl.getExtension('WEBGL_debug_renderer_info')
- const slowGPU=!!(debugGPU&&/swiftshader|llvmpipe|software rasterizer/i.test(gl.getParameter(debugGPU.UNMASKED_RENDERER_WEBGL)))
+ const slowGPU=!!(debugGPU&&/swiftshader|llvmpipe|software rasterizer|lavapipe|softpipe/i.test(gl.getParameter(debugGPU.UNMASKED_RENDERER_WEBGL)))
  const software=slowGPU||typeof canvas.after==="function"&&(typeof navigator==='undefined'||!navigator.maxTouchPoints||!navigator.deviceMemory||navigator.deviceMemory>=4)
  let surface,frameData,depthBuffer,planeCache={}
  function addStrip(job,z,img,x,y,a,b,c,d,e){
  const {scale,origin}=job.chart
- const unit=Math.max(1.5,Math.ceil((job.route.short.length+22000)/31000*2)/2)
+ const unit=Math.max(1,Math.ceil((job.route.short.length+22000)/48000*2)/2)
  const start=Math.floor(Math.max(-6000,z.limits[0]-540)/unit)
  const end=Math.ceil(Math.min(job.route.short.length+14000,z.limits[1]+540)/unit)
  if(!z.strip){
@@ -919,12 +919,9 @@ function create(canvas){
  const {pen}=z.strip,k=scale/unit
  pen.setTransform((a-x)*k,(b-y)*k,(c-x)*k,(d-y)*k,512+(x-512)*k,end+(y-origin)*k)
  pen.globalCompositeOperation=e.zoom>=z.top?'source-over':'destination-over'
- if(e.zoom===18){
- pen.globalAlpha=.85
- pen.filter='brightness(117%) saturate(92%)'
- }
+
  pen.drawImage(img,-.00045,-.00045,1.0009,1.0009)
- if(e.zoom===18){pen.filter='none';pen.globalAlpha=1}
+
  }
  function blendColor(a,b,k){
  const r=0xff00ff,g=0xff00
@@ -987,7 +984,7 @@ function create(canvas){
  out.fill(blendColor(haze,0xffbe692c,clamp(-dz*400/f,0,256)|0),i,i+w)
  continue
  }
- const block=right[1]===0?w:16
+ const block=Math.abs(right[1])<1e-7?w:32
  for(let col=0;col<w;col+=block){
  const u=col-cx,N=Math.min(w-col,block),den=dz-u*right[1]
  if(den<=H*f/25000){
@@ -1002,6 +999,15 @@ function create(canvas){
  const end=i+N
  const du=sx/unit,dv=-sy/unit
  let a=512+x/unit,b=nearTop-y/unit
+ const a1=a+du*N,b1=b+dv*N
+ if(a>=140&&a<883&&b>=40&&b<nearEnd-40&&a1>=140&&a1<883&&b1>=40&&b1<nearEnd-40){
+ if(!fog){
+ for(;i<end;i++,a+=du,b+=dv)out[i]=samplePhoto(tex,a,b)
+ }else{
+ for(;i<end;i++,a+=du,b+=dv)out[i]=blendColor(samplePhoto(tex,a,b),haze,fog)
+ }
+ continue
+ }
  for(;i<end;i++,a+=du,b+=dv){
  let color=0
  if(a>=0&&a<1023&&b>=0&&b<nearEnd)color=samplePhoto(tex,a,b)
@@ -1015,8 +1021,7 @@ function create(canvas){
  }
  }
  const temp=new Float64Array(12)
- const half=(Y<q.length*.5?route.departureLayout:route.arrivalLayout).selected.width/2
- const runwayY=Y<q.length*.5?Y+250:Y-q.length
+ let half,runwayY,runwayX,uxR,uyR,rxR,ryR,fxR,fyR,lengthR
  function triangle(ax,ay,az,bx,by,bz,cx,cy,cz,color,mat){
  if(by<ay){let x=ax,y=ay,z=az;ax=bx;ay=by;az=bz;bx=x;by=y;bz=z}
  if(cy<ay){let x=ax,y=ay,z=az;ax=cx;ay=cy;az=cz;cx=x;cy=y;cz=z}
@@ -1036,15 +1041,15 @@ function create(canvas){
  if(z<Z[i])continue
  Z[i]=z
  if(mat===-1){
- const k=1/(z*f),u=i-y*w-cx,v=cy-y
- const side=Math.abs(X+(fx+rx*u+ux*v)*k),along=runwayY+(fy+ry*u+uy*v)*k
+ const k=1/(z*f),u=i-y*w-w*.5,v=h*.5-y
+ const side=Math.abs(runwayX+(fxR+rxR*u+uxR*v)*k),station=runwayY+(fyR+ryR*u+uyR*v)*k,along=Math.min(station,lengthR-station)
  const paint=side<half&&(side>half-2||side<1.8&&along>400&&along%200<120||along>35&&along<170&&side>5&&side%12<6||along>900&&along<1050&&side>half*.4&&side<half*.72)
  const grain=((Math.floor(side*5)*1759^Math.floor(along*5)*3793)&15)-7
  out[i]=paint?0xffd5d9d8:color+65537*grain+256*grain
  }else if(mat===3&&z>.00042){
- const x=i-y*w-cx
- const level=H+(up[1]*(cy-y)+forward[1]*f+right[1]*x)/(z*f)
- const bay=(x/(z*f)+X)*.11
+ const x=i-y*w-w*.5
+ const level=H+(up[1]*(h*.5-y)+forward[1]*f+right[1]*x)/(z*f)
+ const bay=(X+Y+(fx+fy+(rx+ry)*x+(ux+uy)*(h*.5-y))/(z*f))*.104
  out[i]=level>6&&level%12>5&&bay-Math.floor(bay)>.24?blendColor(color,0xff694835,122):color
  }else out[i]=color
  }
@@ -1069,7 +1074,25 @@ function create(canvas){
  T[n++]=d
  }
  if(T[2]<1&&T[5]<1&&T[8]<1)continue
+ if(!plane){
+ const dx=cx/f,dy=cy/f
+ if(T[0]>dx*T[2]&&T[3]>dx*T[5]&&T[6]>dx*T[8]||
+ T[0]<-dx*T[2]&&T[3]<-dx*T[5]&&T[6]<-dx*T[8]||
+ T[1]>dy*T[2]&&T[4]>dy*T[5]&&T[7]>dy*T[8]||
+ T[1]<-dy*T[2]&&T[4]<-dy*T[5]&&T[7]<-dy*T[8])continue
+ }
  const mat=data[k+9]
+ if(mat===-1){
+ const vx=data[k+10]-data[k],vz=data[k+12]-data[k+2]
+ half=data[k+5];lengthR=data[k+6]
+ const second=data[k+13]>0
+ const dx=second?(data[k+10]-data[k+20])/lengthR:vx/lengthR,dz=second?(data[k+12]-data[k+22])/lengthR:vz/lengthR
+ const u=eye[0]-data[k],v=eye[2]-data[k+2]
+ runwayX=u*dz-v*dx-half;runwayY=u*dx+v*dz
+ uxR=up[0]*dz-up[2]*dx;uyR=up[0]*dx+up[2]*dz
+ rxR=right[0]*dz-right[2]*dx;ryR=right[0]*dx+right[2]*dz
+ fxR=(forward[0]*dz-forward[2]*dx)*f;fyR=(forward[0]*dx+forward[2]*dz)*f
+ }
  const dist=Math.max(T[2],T[5],T[8])
  let light=mat<0?1:.62+.41*Math.max(0,data[k+3]*.62+data[k+4]*.68-data[k+5]*.39)
  let color=mat===-1?0xff494642:mat===-2?0xffdededd:0xff000000|Math.min(255,data[k+6]*light*255)|(Math.min(255,data[k+7]*light*255)<<8)|(Math.min(255,data[k+8]*light*255)<<16)
@@ -1507,6 +1530,12 @@ function create(canvas){
  else assets.set(e.url,{e,copies:[]})
  }
  job.queue=Array.from(assets.values()).sort((a,b)=>a.e.zoom-b.e.zoom)
+ job.parents=new Map()
+ job.detailTiles=new Map()
+ for(const {e} of job.queue)if(e.zoom===18){
+ job.parents.set((e.rawX>>2)+'/'+(e.y>>2),null)
+ job.detailTiles.set(e.rawX+'/'+e.y,e)
+ }
  let upgrades=0
  for(const {e} of job.queue)if(e.id==='USGS'&&e.zoom===16&&focus.has(e.rawX+'/'+e.y)&&upgrades<94){
  const edge=20037508.342789244,span=edge*2/65536,x=e.col*span-edge,y=edge-e.y*span
@@ -1554,6 +1583,35 @@ function create(canvas){
  return detailCanvas
  }catch{return img}
  }
+ function featherPhoto(job,e,img){
+ const parent=job.parents.get((e.rawX>>2)+'/'+(e.y>>2))
+ if(!parent||!img.naturalWidth)return img
+ const w=img.width,h=img.height,D=job.detailTiles
+ const surface=job.blendCanvas??=document.createElement('canvas')
+ surface.width=w;surface.height=h
+ const ctx=surface.getContext('2d',{willReadFrequently:true})
+ if(!ctx?.createLinearGradient)return img
+ const size=parent.width/4,sx=(e.rawX&3)*size,sy=(e.y&3)*size
+ ctx.imageSmoothingQuality='high'
+ ctx.filter=e.id==='CT ECO'?'brightness(123%) saturate(94%)':'brightness(106%)'
+ ctx.drawImage(img,0,0)
+ ctx.filter='none'
+ ctx.globalCompositeOperation='destination-in'
+ for(const [dx,dy] of [[-1,0],[1,0],[0,-1],[0,1]]){
+ const neighbor=D.get((e.rawX+dx)+'/'+(e.y+dy))
+ if(neighbor?.id===e.id&&neighbor.pendingImage)continue
+ const x=dx>0?w:0,y=dy>0?h:0
+ const fade=ctx.createLinearGradient(x,y,x-dx*w*.37,y-dy*h*.37)
+ fade.addColorStop(0,'rgba(0,0,0,0)')
+ fade.addColorStop(.5,'rgba(0,0,0,.5)')
+ fade.addColorStop(1,'black')
+ ctx.fillStyle=fade;ctx.fillRect(0,0,w,h)
+ }
+ ctx.globalCompositeOperation='destination-over'
+ ctx.drawImage(parent,sx,sy,size,size,0,0,w,h)
+ ctx.globalCompositeOperation='source-over'
+ return surface
+ }
  async function fillTile(job,e,copies){
  let img
  const failures=job.photoFailures??={}
@@ -1586,10 +1644,15 @@ function create(canvas){
  }
  if(job.cancelled)return
  if(!img){job.miss++;return}
+ if(e.zoom===16&&job.parents.has(e.rawX+'/'+e.y))job.parents.set(e.rawX+'/'+e.y,img)
+ if(e.zoom===18){e.pendingImage=img;return}
+ uploadPhoto(job,e,copies,img)
+ }
+ function uploadPhoto(job,e,copies,img){
  const tex=gl.createTexture()
  if(!tex)throw Error('Unable to allocate scenery texture')
  gl.bindTexture(gl.TEXTURE_2D,tex)
- const filtered=e.zoom>=16?enhance(img):img
+ const filtered=e.zoom===18?featherPhoto(job,e,img):e.zoom>=16?enhance(img):img
  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGB,gl.RGB,gl.UNSIGNED_SHORT_5_6_5,filtered)
  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR)
  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE)
@@ -1646,6 +1709,16 @@ function create(canvas){
  }
  await Promise.all([...Array.from({length:6},()=>load(job.queue.length)),cities(),cities()])
  if(job.cancelled)return
+ job.stage='Blending aerial imagery'
+ let remaining=0
+ for(const {e,copies} of job.queue)if(e.pendingImage){
+ uploadPhoto(job,e,copies,e.pendingImage)
+ for(const t of copies){t.texture=e.texture;t.status=e.status;t.id=e.id}
+ if(++remaining%12===0)await new Promise(r=>setTimeout(r,0))
+ if(job.cancelled)return
+ }
+ for(const e of job.detailTiles.values())delete e.pendingImage
+ job.parents.clear();job.detailTiles.clear();job.blendCanvas=null
  job.stage='Preparing terrain and airports'
  while(!job.cancelled&&[...job.dem,...job.airports].some(v=>v.status==='loading'||v.z&&!v.heights&&!v.error))await new Promise(r=>setTimeout(r,80))
  if(job.cancelled)return
@@ -1685,6 +1758,11 @@ function create(canvas){
  if(job.atlas&&job.chart){
  const {map,pen}=job.chart
  job.atlas.far=new Uint32Array(pen.getImageData(0,0,1024,map.height).data.buffer)
+ const {unit,top,data,far}=job.atlas,{scale,origin}=job.chart
+ for(let j=0;j<data.length;j++)if(!data[j]){
+ const x=512+((j&1023)-512)*unit/scale,y=origin-(top-(j>>10))*unit/scale
+ data[j]=far[(y|0)*1024+(x|0)]||0xffe9dcd0
+ }
  }
  job.stage='Route prepared';route.landmarks=[]
  }

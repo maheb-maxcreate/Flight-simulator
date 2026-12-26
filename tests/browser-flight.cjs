@@ -15,9 +15,22 @@ async function main(){
  }
  await page.getByText('FLIGHT SIMULATOR · '+version).waitFor({timeout:5000})
  const output=page.locator('#checkStats')
+ const retry=page.locator('#packRetry')
+ let retries=0
+ for(;;){
+ await page.locator('#check:not([hidden]), #packPanel:not([hidden]) #packRetry:not([hidden])').first().waitFor({timeout:260000})
+ if(await output.isVisible())break
+ if(retries++===2)throw Error(await page.locator('#packPanel').innerText())
+ console.log(await page.locator('#packDetail').innerText())
+ await retry.click()
+ }
+ console.log('Started',await output.innerText())
  try{await page.locator('#check.finished').waitFor({timeout:550000})}
  finally{console.log((await page.locator('body').innerText()).slice(0,900))}
  const report=await output.innerText()
+ console.log('Result',report)
+ console.log('Checkpoints',await page.locator('#shots button').allTextContents())
+ await page.locator('#shots').screenshot({path:'checkpoints.png'})
  const fps=Number(report.match(/([.\d]+) FPS/)?.[1])
  const count=await page.locator('#shots button canvas').count()
  if(process.env.GITHUB_STEP_SUMMARY)fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY,'JFK to BOS · '+version+' · 1280 × 800 Chrome\n\n'+report+'\n\n'+count+' captures\n')
