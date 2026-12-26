@@ -32,7 +32,7 @@ void main(){
  float y=dot(d,up);
  gl_Position=vec4(x*focal/aspect,y*focal,z*1.00002-4.0,z);
  vpos=vertex;vn=normalV;color=rgb;material=mat;depth=z;
- gl_PointSize=clamp(4300.0/max(z,50.0),4.0,22.0);
+ gl_PointSize=clamp(2230.0/max(z,50.0),2.6,16.0);
 }`;
 const frag=`
 precision highp float;
@@ -48,9 +48,11 @@ float shade(vec2 p){
  vec2 q=p-shadowPos.xy;
  float x=abs(dot(q,vec2(shadowAxis.y,-shadowAxis.x))),z=dot(q,shadowAxis.xy);
  float span=shadowAxis.z,len=shadowPos.z;
- float d=min(length(vec2(x/(len*.073),z/(len*.51))),max(x/(span*.5),abs(z+x*.22)/(len*.106)));
+ float t=x/span;
+ float sweep=span>len*1.16?.035:.29;
+ float d=min(length(vec2(x/(len*.073),z/(len*.51))),max(t*2.,abs(z-len*.115+x*sweep)/(len*(.126-.14*min(t,.5)))));
  d=min(d,max(x/(span*.24),abs(z+len*.41)/(len*.05)));
- return 1.-.48*(1.-smoothstep(.72,1.08,d));
+ return 1.-.42*(1.-smoothstep(.82,1.14,d));
 }
 uniform vec3 fog;
 uniform sampler2D panel;
@@ -63,8 +65,72 @@ uniform vec3 eye;
 uniform vec3 forward;
 float h(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
 float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y);}
+float stripe(float x,float width,float aa){
+ return 1.-smoothstep(width-aa,width+aa,abs(x));
+}
+vec3 pavement(){
+ float x=vn.x,z=vn.y,w=vn.z,len=color.x;
+ float a=abs(x),d=min(z,len-z),con=color.y;
+ float aa=clamp(depth*.00081,.012,2.);
+ vec2 p=vec2(x,z);
+ float closeUp=1.-smoothstep(45.,410.,depth);
+ float chips=h(floor(p*8.73));
+ float grit=n(p*2.45);
+ float dust=n(p*.24);
+ float patch=n(p*vec2(.073,.019));
+ float aggregate=(chips-.5)*.135+(grit-.5)*.11;
+ float seam=mod(x,20.)-10.;
+ float joint=mod(z+12.5,25.)-12.5;
+ float slab=h(vec2(floor((x+10.)/20.),floor(z/25.)));
+ float variation=(patch-.5)*.10+(dust-.5)*.052+closeUp*aggregate;
+ vec3 base=mix(vec3(.285,.294,.302),vec3(.49,.477,.449),con);
+ base+=variation+(slab-.5)*.047*con;
+ float joints=max(stripe(seam,.058,aa),con*stripe(joint,.071,aa));
+ base*=1.-joints*.4*(1.-smoothstep(120.,620.,depth));
+ float lines=n(vec2(x*.69,z*.006))-.5;
+ base+=lines*.047;
+ float grooving=sin(z*50.265)*.014*(1.-smoothstep(8.,32.,depth));
+ base+=grooving;
+ float crack=abs(seam+.63*(dust-.5)+.11*(grit-.5));
+ base*=1.-.31*stripe(crack,.043,aa)*closeUp*smoothstep(.45,.74,patch);
+ float aaZ=min(13.,aa*(1.+depth/max(5.,abs(eye.y-vpos.y))));
+ float center=stripe(x,1.5,aa)*stripe(mod(z-410.,200.)-60.,60.,aaZ)*step(410.,d);
+ float border=stripe(a-w+3.,1.55,aa);
+ float spacing=w/(w>88.?8.5:w>60.?6.5:4.5);
+ float keys=stripe(mod(a-spacing*.35,spacing)-spacing*.5,spacing*.27,aa)*step(spacing*.38,a)*step(a,w-spacing*.55)*stripe(d-130.,75.,aaZ);
+ float bars=stripe(a-min(w*.61,49.),10.,aa)*stripe(d-1000.,75.,aaZ);
+ float mark=floor(d/500.);
+ float setCount=mark<2.?3.:mark<5.?2.:1.;
+ float setX=a-min(w*.43,34.)+2.5;
+ float zone=stripe(mod(setX,8.)-2.5,2.5,aa)*step(0.,setX)*step(setX,setCount*8.-1.)*stripe(mod(d,500.)-37.5,37.5,aaZ);
+ zone*=step(1.,mark)*step(mark,6.)*step(.5,abs(mark-2.))*step(d,len*.5-370.);
+ float paint=max(max(center,border),max(keys,max(bars,zone)));
+ if(material< -1.5)paint=1.;
+ float wear=clamp(.87+.23*(dust-.5)+.17*(patch-.5)+aggregate*closeUp-.52*step(.925,chips)*closeUp,0.,1.);
+ base=mix(base,vec3(.93,.929,.871)+variation,paint*wear);
+ float rubber=smoothstep(210.,890.,d)*(1.-smoothstep(1210.,3360.,d));
+ float lanes=exp(-.011*(a-12.)*(a-12.))+.25*exp(-.03*x*x);
+ float tire=n(vec2(x*2.1,z*.009))*.55+n(vec2(x*5.,z*.003))*.45;
+ base*=1.-rubber*lanes*(.14+.65*smoothstep(.34,.83,tire+lines*.32));
+ vec3 V=normalize(eye-vpos);
+ float grazing=pow(1.-abs(V.y),6.);
+ base=base*(ambient+.32*sun.y+.145)+vec3(.108,.136,.16)*grazing*(.73+.36*patch);
+ float spec=pow(max(0.,dot(reflect(-V,vec3(0.,1.,0.)),sun)),18.);
+ base+=vec3(.19,.16,.11)*spec*(1.-night);
+ return base*(1.-.51*night);
+}
 void main(){
  if(sceneryFade<1.&&h(floor(gl_FragCoord.xy))>=sceneryFade)discard;
+ if(material<-.5){
+ vec3 surface=pavement()*shade(vpos.xz);
+ if(night>.5&&lightsOn>.5){
+ vec3 delta=vpos-eye;
+ float beam=pow(max(0.,dot(normalize(delta),normalize(forward+vec3(0.,-.105,0.)))),27.)*exp(-length(delta)/920.);
+ surface+=surface*vec3(2.4,2.18,1.73)*beam;
+ }
+ gl_FragColor=vec4(mix(surface,fog,1.-exp(-max(depth,0.)/visibility)),1.);
+ return;
+ }
  if(material>10.5){
  vec3 N=normalize(vn),V=normalize(eye-vpos);
  if(dot(N,V)<0.)N=-N;
@@ -99,7 +165,7 @@ void main(){
  }
  if(material>8.5){gl_FragColor=vec4(color,1.);return;}
  if(material>7.5){gl_FragColor=vec4(texture2D(panel,color.xy).rgb,1.);return;}
- if(material>5.5&&material<6.5){vec2 d=gl_PointCoord-0.5;float r=length(d)*2.0;if(r>1.0)discard;float a=(1.0-r)*(1.0-r);gl_FragColor=vec4(mix(vec3(1.0,.015,.045),vec3(1.0,.37,.40),pow(1.0-r,6.0)),a);return;}
+ if(material>5.5&&material<6.5){vec2 d=gl_PointCoord-0.5;float r=length(d)*2.0;if(r>1.0)discard;float a=pow(1.-r,3.)*(.64+.36*night)*exp(-depth/(4200.+night*10000.));gl_FragColor=vec4(mix(vec3(1.0,.015,.045),vec3(1.0,.37,.40),pow(1.0-r,6.0)),a);return;}
  vec3 c=color;
  float s=max(dot(normalize(vn),sun),0.0);
  if(material<.5){
@@ -118,11 +184,18 @@ void main(){
   c*=.63+.42*n(vpos.xz*.46)+.32*n(vpos.xz*.075);
   c+=vec3(.034,.04,.046);}
  else if(material>2.5&&material<3.5){
-  vec2 uv=abs(vn.z)>.5?vpos.xy:vpos.zy;
-  vec2 win=fract(uv/vec2(18.,15.));
-  float w=step(.12,win.x)*step(win.x,.88)*step(.24,win.y)*step(win.y,.72)*step(.5,abs(vn.z)+abs(vn.x));
-  vec3 glass=mix(vec3(.09,.16,.22),vec3(.90,.66,.29),night*step(.58,h(floor(uv/vec2(18.,15.)))));
-  glass+=vec3(.13,.2,.27)*max(0.,1.-night)*(.4+.6*abs(vn.x));c=mix(c,glass,w*.82);
+  vec2 uv=vec2(dot(vpos.xz,vec2(-vn.z,vn.x)),vpos.y);
+  vec2 grid=uv/vec2(6.5,13.);
+  vec2 local=fract(grid);
+  float tint=h(floor(grid));
+  float band=smoothstep(.16,.21,local.y)*(1.-smoothstep(.86,.94,local.y));
+  float pane=band*smoothstep(.0,.045,local.x)*step(abs(vn.y),.6);
+  vec3 ray=normalize(eye-vpos);
+  float sheen=pow(1.-abs(dot(ray,normalize(vn))),3.);
+  vec3 glass=mix(vec3(.115,.193,.249),vec3(.63,.755,.825),.15+sheen*.7+.16*tint+.11*local.y);
+  glass=mix(glass,vec3(1.,.78,.39),night*step(.63,tint));
+  c=mix(c,glass,pane);
+  c=mix(c,mix(color,vec3(.21,.33,.41),.62),smoothstep(850.,2600.,depth));
  }else if(material>3.5&&material<4.5){c*=.75+n(vpos.xz*.06)*.4;}
  float light=ambient+s*(1.0-ambient)*.96;
  if(material>1.5&&material<4.5){
@@ -166,9 +239,11 @@ float shade(vec2 p){
  vec2 q=p-shadowPos.xy;
  float x=abs(dot(q,vec2(shadowAxis.y,-shadowAxis.x))),z=dot(q,shadowAxis.xy);
  float span=shadowAxis.z,len=shadowPos.z;
- float d=min(length(vec2(x/(len*.073),z/(len*.51))),max(x/(span*.5),abs(z+x*.22)/(len*.106)));
+ float t=x/span;
+ float sweep=span>len*1.16?.035:.29;
+ float d=min(length(vec2(x/(len*.073),z/(len*.51))),max(t*2.,abs(z-len*.115+x*sweep)/(len*(.126-.14*min(t,.5)))));
  d=min(d,max(x/(span*.24),abs(z+len*.41)/(len*.05)));
- return 1.-.48*(1.-smoothstep(.72,1.08,d));
+ return 1.-.42*(1.-smoothstep(.82,1.14,d));
 }
 uniform vec3 fog;
 uniform float visibility;
@@ -726,70 +801,75 @@ function create(canvas){
  if(source!==imageryStatus){imageryStatus=source;let el=document.getElementById('imageryCredit');if(el)el.textContent=source+' · OurAirports · Mapzen elevation'}
  }
  function osmAirport(m,route,airport,layout){let geo=window.SkylineGeo,state=geo?.airportFeatures(airport);if(!state||state.status!=='ready')return;let elev=Math.max(0,layout?.selected?.elev||0);for(let e of state.features){let tag=e.tags||{},points=e.geometry.map(p=>{let t=geo.project(p.lat,p.lon,route.a);return route.short&&airport===route.b?route.short.toLocal(...t):t});if(tag.aeroway==='taxiway'){let width=Number.parseFloat(tag.width)*3.28084||55;for(let i=0;i<points.length-1;i++){let a=points[i],b=points[i+1],dx=b[0]-a[0],dz=b[1]-a[1],len=Math.hypot(dx,dz);if(len<.1)continue;let wx=dz/len*width/2,wz=-dx/len*width/2;let p0=[a[0]+wx,elev+.45,a[1]+wz],p1=[b[0]+wx,elev+.45,b[1]+wz],p2=[b[0]-wx,elev+.45,b[1]-wz],p3=[a[0]-wx,elev+.45,a[1]-wz];m.quad(p0,p1,p2,p3,C.asphalt,1,[0,1,0]);let vx=wx/width*2,vz=wz/width*2;m.quad([a[0]+vx,elev+.68,a[1]+vz],[b[0]+vx,elev+.68,b[1]+vz],[b[0]-vx,elev+.68,b[1]-vz],[a[0]-vx,elev+.68,a[1]-vz],C.yellow,2,[0,1,0])}continue}if(tag.aeroway==='apron')continue;if(points.length<4)continue;if(Math.hypot(points[0][0]-points.at(-1)[0],points[0][1]-points.at(-1)[1])<1)points.pop();if(points.length<3)continue;let y=elev+Math.max(15,(Number.parseFloat(tag.height)||Number.parseFloat(tag['building:levels'])*3||9)*3.28084),col=tag.aeroway==='terminal'?[.56,.63,.69]:[.53,.56,.60];let area=points.reduce((sum,p,i)=>{let q=points[(i+1)%points.length];return sum+p[0]*q[1]-q[0]*p[1]},0),sign=Math.sign(area)||1,idx=points.map((_,i)=>i);let cross=(a,b,c)=>(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]);for(let i=0;i<points.length;i++){let a=points[i],b=points[(i+1)%points.length];m.quad([a[0],elev,a[1]],[b[0],elev,b[1]],[b[0],y,b[1]],[a[0],y,a[1]],col,3)}let guard=0;while(idx.length>2&&guard++<points.length*points.length){let found=false;for(let j=0;j<idx.length;j++){let a=idx[(j+idx.length-1)%idx.length],b=idx[j],c=idx[(j+1)%idx.length],A=points[a],B=points[b],C1=points[c];if(cross(A,B,C1)*sign<=0)continue;let blocked=idx.some(k=>k!==a&&k!==b&&k!==c&&cross(A,B,points[k])*sign>=0&&cross(B,C1,points[k])*sign>=0&&cross(C1,A,points[k])*sign>=0);if(blocked)continue;m.tri([A[0],y,A[1]],[B[0],y,B[1]],[C1[0],y,C1[1]],C.roof,2,[0,1,0]);idx.splice(j,1);found=true;break}if(!found)break}}}
- function runwayDetails(Q,len,width,v){
- const glyph={0:'7555557',1:'2622227',2:'7117447',3:'7117117',4:'5557111',5:'7447117',6:'7447557',7:'7111222',8:'7557557',9:'7557117',L:'4444447',C:'7444447',R:'7557655'}
- for(let dir of [1,-1]){
- const paint=(a,b,c,d,col=C.white,h=.58,mat=2)=>Q(dir===1?a:len-a,b*dir,dir===1?c:len-c,d*dir,col,h,mat)
- const label=String(dir===1?v.a:v.b),unit=Math.min(7,width/9)
- for(let i=0;i<label.length;i++){
- const rows=glyph[label[i]]
- if(!rows)continue
- let base=(i<2?(i===0?-3.6:.6):-1.5)*unit
- for(let j=0;j<7;j++)for(let k=0;k<3;k++)if(+rows[j]&(4>>k)){
- let a=(i<2?305:242)+(6-j)*unit*1.18
- paint(a,base+k*unit,a+unit*1.19,base+(k+1)*unit)
+ function realAirports(m,l,route){
+ const letters={
+ 0:'4,0 0,4 0,56 4,60 16,60 20,56 20,4 16,0 4,0',
+ 1:'3,50 10,60 10,0',2:'0,46 0,56 4,60 16,60 20,56 20,39 0,13 0,0 20,0',
+ 3:'0,60 16,60 20,56 20,35 15,30 20,25 20,4 16,0 0,0|7,30 15,30',
+ 4:'16,0 16,60 0,21 22,21',5:'20,60 0,60 0,32 16,32 20,28 20,4 16,0 0,0',
+ 6:'19,60 5,60 0,52 0,4 4,0 16,0 20,4 20,26 16,30 0,30',
+ 7:'0,60 20,60 6,0',8:'4,30 0,34 0,56 4,60 16,60 20,56 20,34 16,30 4,30 0,26 0,4 4,0 16,0 20,4 20,26 16,30',
+ 9:'0,0 14,0 20,8 20,56 16,60 4,60 0,56 0,34 4,30 20,30',
+ L:'0,60 0,0 20,0',R:'0,0 0,60 16,60 20,56 20,34 16,30 0,30|8,30 21,0',C:'20,60 4,60 0,56 0,4 4,0 20,0'
+ }
+ for(const v of route.runways){
+ const dx=v.x2-v.x1,dz=v.z2-v.z1,len=Math.hypot(dx,dz),sx=dx/len,sz=dz/len,w=v.width/2,y=Math.max(0,v.elev)+1.48
+ const P=(z,x,h=0)=>[v.x1+sx*z+sz*x,y+h,v.z1+sz*z-sx*x]
+ const surface=[len,Number(v.surface.includes('CON')),0]
+ function patch(points,h,mat){
+ for(const i of [0,1,2,0,2,3]){
+ const [z,x]=points[i]
+ m.v.push(...P(z,x,h),x,z,w,...surface,mat)
  }
  }
- for(let side of [-1,1]){
- let x=side*width*.49
- if(len>2400)paint(925,x-10,1075,x+10)
- for(let a of [500,1500,2000,2500,3000])if(a+120<len*.5)for(let k=0;k<(a<1000?3:a<2100?2:1);k++){
- let b=side*(width*.42+8*k);paint(a,b-2.5,a+74,b+2.5)
- }
- for(let i=0;i<56;i++){
- let start=400+random(i,4)*Math.min(2100,len*.31),b=side*(5+random(i,11)*13),shade=.115+random(i,12)*.084
- paint(start,b,start+35+random(i,45)*430,b+side*(.3+random(i,9)*2.1),[shade,shade,shade],.22,5)
- }
- }
- }
- for(let b=-width+21;b<width;b+=21)Q(0,b,len,b+.09,[.14,.145,.15],.20,5)
- for(let a=25;a<len;a+=78)Q(a,-width,a+.13,width,[.125,.13,.14],.20,5)
-}
- function realAirports(m,l,route){for(let v of route.runways){let dx=v.x2-v.x1,dz=v.z2-v.z1,len=Math.hypot(dx,dz),sx=dx/len,sz=dz/len,wx=sz,wz=-sx,y=Math.max(0,v.elev)+1.3,P=(a,b,h=0)=>[v.x1+sx*a+wx*b,y+h,v.z1+sz*a+wz*b],Q=(a,b,c,d,col,h=0,mat=1)=>m.quad(P(a,b,h),P(c,b,h),P(c,d,h),P(a,d,h),col,mat,[0,1,0]);let width=v.width/2;Q(-15,-width-7,len+15,width+7,C.concrete);Q(0,-width,len,width,v.surface.includes('CON')?[.48,.49,.47]:C.asphalt,.18);runwayDetails(Q,len,width,v);for(let a=415;a<len-525;a+=200)Q(a,-1.5,a+120,1.5,C.white,.42,2);for(let sign of [-1,1]){Q(20,sign*(width-4),len-20,sign*(width-7),C.white,.48,2);for(let a=0;a<=len;a+=140)l.point(P(a,sign*(width+3),2.5),C.red);let end=sign===-1?0:len,dir=sign===-1?1:-1;for(let b=-width+9;b<width-9;b+=14){if(Math.abs(b)<5)continue;Q(end+dir*90,b-4,end+dir*220,b+4,C.white,.5,2)}for(let b=-width;b<=width;b+=18)l.point(P(end,b,2.5),C.red)}}}
- function groundObjects(m,route,layout){
- let v=layout?.selected;if(!v)return
- let a=v.heading*R,base=Math.max(0,v.elev),loc=(z,x)=>[v.tx+sin(a)*z+cos(a)*x,v.tz+cos(a)*z-sin(a)*x]
- for(let side of [-1,1]){
- for(let k=1;k<Math.floor(v.groundLength/1000);k++){
- let [x,z]=loc(k*1000,side*(v.width/2+49))
- if(route.runways.some(r=>r!==v&&window.SkylineGeo.contains(r,x,z,12)))continue
- m.box(x-4,base,z-1,8,5,2,[.12,.12,.11],2);m.box(x-4,base+5,z-1,8,.6,2,[.98,.76,.12],2)
- }
- for(let j=0;j<51;j++){
- let [x,z]=loc(310+j*185+random(j,3)*55,side*(315+random(j,68)*540))
- if(route.runways.some(r=>window.SkylineGeo.contains(r,x,z,170)))continue
- let h=9+random(j,26)*26
- m.box(x-1,base,z-1,2,h*.59,2,[.22,.17,.12],4)
- for(let k=0;k<2;k++)m.ellipsoid(x+k*h*.13,base+h*(.59+.23*k),z,h*.29,h*.36,h*.32,[.12+.045*k,.23+random(j,42)*.11,.1],4,5,3)
- }
- for(let j=0;j<13;j++){
- let [x,z]=loc(700+j*510,side*(1250+random(j,side)*560))
- if(route.runways.some(r=>window.SkylineGeo.contains(r,x,z,360)))continue
- let h=35+random(j,3)*39,w=100+random(j,4)*120
- m.box(x,base-8,z,w,h,136,[.52,.56,.58],3)
- m.box(x-3,base+h-8,z-3,w+6,4,142,[.71,.73,.72],2)
- if(j===3&&side===1){
- m.box(x,base,z,32,139,32,[.68,.65,.6],2);m.box(x-14,base+139,z-14,60,24,60,[.15,.27,.33],3)
- m.box(x-18,base+163,z-18,68,4,68,[.76,.73,.65],2);m.box(x+15,base+167,z+15,2,38,2,[.52,.53,.54],2)
+ patch([[0,-w],[len,-w],[len,w],[0,w]],0,-1)
+ for(const dir of [-1,1]){
+ const start=dir===1?0:len,tag=String(dir===1?v.a:v.b),scale=Math.min(1,w/36)
+ const point=(x,z)=>[start+dir*z,x*dir]
+ for(let i=0;i<tag.length;i++){
+ for(const path of (letters[tag[i]]||'').split('|')){
+ if(!path)continue
+ const coords=path.split(' ').map(pair=>pair.split(',').map(Number))
+ for(let j=1;j<coords.length;j++){
+ const [a,b]=coords[j-1],[c,d]=coords[j],angle=Math.atan2(d-b,c-a),u=cos(angle),t=sin(angle)
+ const edge=(x,z,k,q)=>point(((i===0?-27:i===1?7:-10)+x+k*u-q*t)*scale,(i===2?226:309)+(z+k*t+q*u)*scale)
+ patch([edge(a,b,-2.6,-2.6),edge(a,b,-2.6,2.6),edge(c,d,2.6,2.6),edge(c,d,2.6,-2.6)],.033,-2)
  }
  }
  }
-}
+ const shoulder=dir*(w+10)
+ m.quad(P(0,dir*w,-.03),P(len,dir*w,-.03),P(len,shoulder,-.03),P(0,shoulder,-.03),[.32,.31,.29],1,[0,1,0])
+ for(let z=0;z<len;z+=155){
+ const x=dir*(w+4)
+ l.point(P(z,x,1.12),C.red)
+ const [px,py,pz]=P(z,x,-.2)
+ m.box(px-.23,py,pz-.23,.46,1,.46,[.78,.58,.14],2)
+ m.ellipsoid(px,py+1.11,pz,.31,.31,.31,[.96,.048,.018],2,6,3)
+ }
+ for(let k=1;k*1000<len-450;k++){
+ const z=start+dir*k*1000,x=dir*(w+62),[u,,v0]=P(z,x)
+ if(route.runways.some(other=>other!==v&&window.SkylineGeo.contains(other,u,v0,60)))continue
+ const sign=(dx,h,d=0)=>P(z+d*dir,x+dir*dx,h)
+ m.quad(sign(-2.5,.1),sign(2.5,.1),sign(2.5,5.1),sign(-2.5,5.1),[.045,.05,.057],2)
+ const label=String(k)
+ for(let j=0;j<label.length;j++)for(let path of letters[label[j]].split('|')){
+ const nodes=path.split(' ').map(pair=>pair.split(',').map(Number))
+ for(let i=1;i<nodes.length;i++){
+ const [a,b]=nodes[i-1],[c,d]=nodes[i],angle=Math.atan2(d-b,c-a)
+ const stroke=(u,h,t)=>sign(((label.length-1)/2-j)*2.02-(u-10)*.066+t*sin(angle),.68+h*.064+t*cos(angle),.04)
+ m.quad(stroke(a,b,-.17),stroke(a,b,.17),stroke(c,d,.17),stroke(c,d,-.17),C.white,2)
+ }
+ }
+ }
+ for(let x=-w;x<=w;x+=18)l.point(P(start,x,.77),C.red)
+ }
+ }
+ }
 function buildAirports(route,terrain,s,ends){let key=ends.join(',')+':'+route.a[0]+route.b[0]+(route.short?.length||0)+':'+(window.SkylineGeo?.featuresRevision()||0);if(key===routeKey)return;routeKey=key;let m=new Mesh(),l=new Mesh();if(route.runways?.length){for(let end of ends){
  const layout=end?route.arrivalLayout:route.departureLayout
  if(!layout?.all)continue
  realAirports(m,l,{runways:layout.all})
- groundObjects(m,route,layout)
+
  osmAirport(m,route,end?route.b:route.a,layout)
  }
  upload('airport',m);upload('lights',l);return}airportMesh(m,l,0,0,route.bearing,7);airportMesh(m,l,route.x,route.z,route.bearing,19);
@@ -999,97 +1079,35 @@ function monument(m,kind,x,y,z,h,code){
  }).catch(()=>{})
  return []
  }
- function paris(m,route,x,y,z,short){
- const place=(a,b,t)=>[x+.731*a+.682*b,y+t,z+.682*a-.731*b]
- const stone=[.76,.696,.588],iron=[.27,.305,.35],grass=[.235,.41,.18],path=[.78,.712,.564]
- function rect(a,b,w,d,t,col,mat=2){
- m.quad(place(a,b,t),place(a+w,b,t),place(a+w,b+d,t),place(a,b+d,t),col,mat,[0,1,0])
- }
- function block(a,b,w,d,h,col){
- let p=(i,t)=>place(a+(i===1||i===2?w:0),b+(i>=2?d:0),t)
- for(let i=0;i<4;i++){let j=(i+1)%4;m.quad(p(i,-3),p(j,-3),p(j,h),p(i,h),col,3)}
- let ridge1=place(a+w*.5,b+18,h+13),ridge2=place(a+w*.5,b+d-18,h+13)
- m.quad(p(0,h),p(3,h),ridge2,ridge1,iron,2)
- m.quad(p(1,h),ridge1,ridge2,p(2,h),[.41,.444,.48],2)
- m.tri(p(0,h),p(1,h),ridge1,iron,2);m.tri(p(2,h),p(3,h),ridge2,iron,2)
- rect(a+5,b+d,w,h*.43,3,[.24,.24,.22])
- }
- const l=short?1720:3100
- if(short){
- rect(-2010,-1160,4020,635,3,[.075,.258,.342],10)
- rect(-2010,-525,4020,42,4,stone)
- rect(-2010,-1200,4020,40,4,stone)
- }
- rect(-68,-1300,136,888,18,[.38,.399,.396]);rect(-73,-1300,9,888,21,stone);rect(64,-1300,9,888,21,stone)
- for(let k=0;k<5;k++)rect(-1,-1290+k*174,2,100,19,path)
- rect(-305,212,610,l-212,3,path)
- for(let b=250;b<l-242;b+=285)rect(-234,b,468,249,3.8,grass)
- for(let side of [-1,1]){
- for(let j=0;j<2;j++)for(let b=241;b<l;b+=68){
- let p=place(side*(284+75*j),b,23)
- m.ellipsoid(...p,21,26+9*random(b,j),22,[.096,.235+random(b,side)*.15,.089],4,7,5)
- }
- for(let i=0;i<5;i++){
- let a=side*(696+i*284)
- if(short&&i>=3)continue
- rect(a-22,-402,44,l+402,3.5,[.26,.265,.26],1)
- for(let j=-1;j<Math.floor(l/350);j++){
- let [x,y,z]=place(a,j*350,3.6)
- streets.push({x,z,y,dx:.682,dz:-.731,id:streets.length})
- }
- }
- for(let i=0;i<5;i++)for(let j=0;j<9;j++){
- let a=side*(554+i*284),b=-403+j*403
- if(short&&(b>l||Math.hypot(a,b)>1930))continue
- let [xx,,zz]=place(a,b,0)
- if(route.runways.some(r=>window.SkylineGeo.contains(r,xx,zz,360)))continue
- let H=48+random(i+18,j+side)*42
- for(let k of [-1,1])block(a+70*k-34,b,68,302,H+6*k,stone)
- block(a-37,b,74,73,H+3,[.67,.59,.49])
- block(a-37,b+239,74,63,H,[.79,.74,.66])
- }
- }
- for(let i=0;i<4;i++){
- let A=place(-140+i*84,0,4.4),B=place(-118+i*84,0,4.4)
- let end=[x-1090,y+4.4,z-752]
- m.tri(A,B,end,[.14,.15,.14],2,[0,1,0])
- }
- }
  function downtown(m,route,terrain,end,v,code){
- const [lat,lon,name,kind,height]=centers[code],geo=window.SkylineGeo,a=v.heading*R
- const point=(lat,lon)=>geo.project(lat,lon,route.a)
- let [rx,rz]=point(lat,lon),short=route.short,side=end?-1:1
- const place=(f,b)=>[v.tx+sin(a)*f+cos(a)*b,v.tz+cos(a)*f-sin(a)*b]
- let [cx,cz]=short?place(side*Math.min(5400,short.length*(short.stops?.095:.26)),side*2860):[rx,rz]
- let base=terrain(cx,cz)
- let spots=[[cx,cz,name,kind,height]]
+ const [lat,lon,name,kind,height]=centers[code],geo=window.SkylineGeo
+ const point=(lat,lon)=>{
+ const p=geo.project(lat,lon,route.a)
+ return end&&route.short?route.short.toLocal(...p):p
+ }
+ const [rx,rz]=point(lat,lon),cx=rx,cz=rz
+ const spots=[[cx,cz,name,kind,height]]
  if(code==='CDG'){
- if(short)paris(m,route,cx,base,cz,short)
- for(let [lat,lon,title,type,t,f,b] of [[48.8738,2.295,'Arc de Triomphe','gate',164,2200,2170],[48.86061,2.33764,'Louvre Pyramid','louvre',71,7850,2350],[48.853,2.3499,'Notre-Dame de Paris','cathedral',315,9000,3400]]){
- spots.push([...(short?place(side*f,side*b):point(lat,lon)),title,type,t])
+ for(let [lat,lon,title,type,t] of [[48.8738,2.295,'Arc de Triomphe','gate',164],[48.86061,2.33764,'Louvre Pyramid','louvre',71],[48.853,2.3499,'Notre-Dame de Paris','cathedral',315]]){
+ spots.push([...point(lat,lon),title,type,t])
  }
  }
  if(code==='JFK'){
- const liberty=short?place(side*2420,side*1180):point(40.6892,-74.0445)
- spots.push([...liberty,'Statue of Liberty','liberty',short?532:305])
- spots.push([...(short?place(side*(short.stops?Math.min(7300,short.length*.15):7300),side*3490):point(40.7127,-74.0134)),'One World Trade Center','spire',1776])
- if(short){
- const [u,w]=liberty
- m.ellipsoid(u,base+1,w,690,4,660,[.06,.29,.42],2,30,6)
+ spots.push([...point(40.6892,-74.0445),'Statue of Liberty','liberty',305])
+ spots.push([...point(40.7127,-74.0134),'One World Trade Center','spire',1776])
  }
- }
- if(code==='BOS')spots.push([...(short?place(side*2800,side*1980):point(42.347,-71.083)),'Prudential Tower','glass',750])
+ if(code==='BOS')spots.push([...point(42.347,-71.083),'Prudential Tower','glass',750])
  for(let [x,z,label,k,h] of spots){
  let y=terrain(x,z)
  monument(m,k,x,y,z,h,code)
  route.landmarks.push({x,z,y:y+h,label,code})
  }
- const data=footprints(code,lat,lon),scale=short?.56:1
+ const data=footprints(code,lat,lon),scale=1
  let total=0
  for(let obj of data){
  let pts=obj.geometry.map(p=>{let [x,z]=point(p.lat,p.lon);return [cx+(x-rx)*scale,cz+(z-rz)*scale]})
  let sx=pts.reduce((a,b)=>a+b[0],0)/pts.length,sz=pts.reduce((a,b)=>a+b[1],0)/pts.length
- if(short&&code==="CDG"&&Math.hypot(sx-cx,sz-cz)<1800)continue
+
  if(route.runways.some(r=>geo.contains(r,sx,sz,300)))continue
  let floor=terrain(sx,sz),tag=obj.tags
  if(tag.highway){
@@ -1387,7 +1405,7 @@ function monument(m,kind,x,y,z,h,code){
  pausedFrame=key;pausedAt=stamp;lastDraw=0
  }else{pausedFrame='';pausedAt=-Infinity}
  if(!s.paused&&lastDraw&&stamp>lastDraw){smoothed=.85*smoothed+.15*Math.min(250,stamp-lastDraw)
- if(smoothed>54)resolution=Math.max(.64,resolution-.09)
+ if(smoothed>54)resolution=Math.max(.8,resolution-.06)
  else if(smoothed<23)resolution=Math.min(1,resolution+.025)}
  lastDraw=s.paused?0:stamp
  const w=canvas.clientWidth,h=canvas.clientHeight,d=Math.min(window.devicePixelRatio||1,1.6,Math.max(1,1700/w))*resolution;if(w<3||h<3)return;if(canvas.width!==Math.round(w*d)||canvas.height!==Math.round(h*d)){canvas.width=Math.round(w*d);canvas.height=Math.round(h*d)}gl.viewport(0,0,canvas.width,canvas.height);
@@ -1400,8 +1418,8 @@ function monument(m,kind,x,y,z,h,code){
  const basis=[right,up,forward],rotate=v=>v.map((_,i)=>v[0]*basis[0][i]+v[1]*basis[1][i]+v[2]*basis[2][i])
  forward=rotate(headF);right=rotate(headR);up=rotate(headU)
  }
- let night=s.weather==='night'?1:0,storm=s.weather==='rain'?1:s.weather==='fog'?.78:s.weather==='crosswind'?.20:0,visibility=s.weather==='fog'?6500:s.weather==='rain'?22000:night?42000:68000,cloud=s.weather==='rain'?.95:s.weather==='fog'?.94:s.weather==='crosswind'?.68:.43;
- let horizon=night?[.13,.17,.25]:storm>.6?[.55,.61,.65]:[.95,.89,.81],zenith=night?[.012,.024,.064]:storm>.6?[.26,.34,.43]:[.055,.26,.52],sun=night?[.20,.55,.81]:[.74,.42,.525],focal=1.54,aspect=canvas.width/canvas.height;
+ let night=s.weather==='night'?1:0,storm=s.weather==='rain'?1:s.weather==='fog'?.78:s.weather==='crosswind'?.20:0,visibility=s.weather==='fog'?6500:s.weather==='rain'?22000:night?36000:23000+45000*clamp((s.alt-terrain(s.x,s.z))/3200,0,1),cloud=s.weather==='rain'?.95:s.weather==='fog'?.94:s.weather==='crosswind'?.68:.43;
+ let horizon=night?[.13,.17,.25]:storm>.6?[.55,.61,.65]:[.846,.873,.89],zenith=night?[.012,.024,.064]:storm>.6?[.26,.34,.43]:[.055,.26,.52],sun=night?[.20,.55,.81]:[.74,.42,.525],focal=1.54,aspect=canvas.width/canvas.height;
  gl.disable(gl.DEPTH_TEST);gl.disable(gl.BLEND);gl.clearColor(...horizon,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
  gl.useProgram(sky);for(let [n,v] of Object.entries({right,up,forward,sun,horizon,zenith,eye}))vec(sky,n,v);for(let [n,v] of Object.entries({time:s.time,aspect,focal,cloud,night,storm}))f(sky,n,v);gl.bindBuffer(gl.ARRAY_BUFFER,buffers.sky);let loc=gl.getAttribLocation(sky,'p');gl.enableVertexAttribArray(loc);gl.vertexAttribPointer(loc,2,gl.FLOAT,false,8,0);gl.drawArrays(gl.TRIANGLE_STRIP,0,4);gl.disableVertexAttribArray(loc);
  let size=fleet[type]||({jet:[103,91],twin:[72,76],trainer:[28,36]})[type],height=s.alt-terrain(s.x,s.z),shadowPos=[s.x-height*.85,s.z-height*.63,external&&height<260?size[0]:.001],shadowAxis=[sin(s.hdg*R),cos(s.hdg*R),external&&height<260?size[1]:.001]
