@@ -538,9 +538,10 @@ function planeGeometry(m,type,state={}){
  }
  if(prop){
  function glazing(point){
- for(let i=0;i<10;i++)for(let j=0;j<10;j++){
- let u=i/10,v=j/10
- m.quad(point(u,v),point(u+.1,v),point(u+.1,v+.1),point(u,v+.1),pane,12)
+ const steps=state.lite?5:10,inc=1/steps
+ for(let i=0;i<steps;i++)for(let j=0;j<steps;j++){
+ let u=i*inc,v=j*inc
+ m.quad(point(u,v),point(u+inc,v),point(u+inc,v+inc),point(u,v+inc),pane,12)
  }
  }
  const window=(z1,z2,z3,z4)=>glazing((u,v)=>skin(side,(z1+(z2-z1)*u)*(1-v)+(z4+(z3-z4)*u)*v,.19+.78*v,.021))
@@ -600,12 +601,12 @@ function planeGeometry(m,type,state={}){
  }
  for(const tail of [false,true]){
  const form=tail?mil?[[0,-.223,-.452],[1,-.351,-.484]]:trainer?[[0,-.321,-.49],[1,-.361,-.476]]:[[0,-.27,-.487],[1,-.421,-.483]]:plan
- const U=Array.from(new Set([0,.15,.151,.29,.43,.55,.678,.68,.773,.776,.91,.97,1,...form.map(v=>v[0])])).sort((a,b)=>a-b)
- const V=[0,.025,.056,.115,.119,.223,.387,.55,.64,.71,.714,.821,.965,1]
+ const U=Array.from(new Set([...(state.lite?(tail?[0,1]:[0,.15,.151,.678,.68,.91,1]):[0,.15,.151,.29,.43,.55,.678,.68,.773,.776,.91,.97,1]),...form.map(v=>v[0])])).sort((a,b)=>a-b)
+ const V=state.lite?[0,.038,.11,.26,.48,.71,.84,1]:[0,.025,.056,.115,.119,.223,.387,.55,.64,.71,.714,.821,.965,1]
  const pt=(u,v,t)=>wingPos(u,v,t,form,tail)
  for(let i=1;i<U.length;i++)for(let j=1;j<V.length;j++){
  const a=U[i-1],b=U[i],d=V[j-1],e=V[j]
- let seam=j===4||j===10||(!tail&&j>=8&&(b-a<.004))
+ let seam=!state.lite&&j===4||j===10||(!tail&&j>=8&&(b-a<.004))
  for(let t of [-1,1]){
  let col=seam?[.22,.26,.3]:j<=2?alloy:mil||cargo?paint:prop||biz?enamel:t<0?[.58,.63,.68]:j>=8?[.77,.799,.818]:[.829,.847,.866]
  m.quad(pt(a,d,t),pt(b,d,t),pt(b,e,t),pt(a,e,t),col,j<=2?13:11)
@@ -954,6 +955,42 @@ function create(canvas){
  const a=(x-u)*256|0,b=(y-v)*256|0
  return blendColor(blendColor(data[i],data[i+1],a),blendColor(data[i+1024],data[i+1025],a),b)
  }
+ function rotorMesh(blades,rotors,s){
+ for(const [x,y,z,r,n] of rotors){
+ for(let j=0;j<n;j++){
+ const angle=j*2*Math.PI/n+(s.engine?s.time*(39+s.throttle*90):.37)
+ const p=(u,v)=>[x+r*(u*cos(angle)-v*sin(angle)),y+r*(u*sin(angle)+v*cos(angle)),z+.12*r*v]
+ for(const [a,b,c,d,col] of [[.05,.33,.038,.092,carbon],[.33,.9,.092,.041,carbon],[.9,1,.041,.026,enamel]])blades.quad(p(a,c),p(a,-c),p(b,-d),p(b,d),col,11)
+ }
+ }
+ }
+ const runwayCache=new Map()
+ const grit=new Int8Array(256*256)
+ let seed=135671
+ for(let j=0;j<grit.length;j++){
+ seed=Math.imul(seed,1664525)+1013904223|0
+ grit[j]=(seed>>>28)-8
+ }
+ function paving(width){
+ let t=runwayCache.get(width)
+ if(t)return t
+ const spacing=width/(width>88?8.5:width>60?6.5:4.5)
+ const size=Math.ceil(width*8)+2,offset=size
+ const flags=new Uint8Array(2*size),wear=new Uint8Array(2*size),slabs=new Int8Array(2*size)
+ for(let j=0;j<2*size;j++){
+ const side=Math.abs(j-size+.5)/8
+ const track=side-Math.min(width*.43,34)+2.5
+ const keys=side>spacing*.38&&side<width-spacing*.55&&(side-spacing*.35)%spacing<spacing*.54
+ const bars=track>=0&&track<24&&track%8<5
+ flags[j]=(Math.abs(side-width+3)<1.55?1:0)|(side<1.5?2:0)|(keys?4:0)|(Math.abs(side-Math.min(width*.61,49))<10?8:0)|(bars?(track<8?112:track<16?48:16):0)|(side%20<.125?128:0)
+ wear[j]=Math.max(0,1-Math.abs(side-11)*.095)*(25+grit[(j>>1)&255]*1.7)
+ slabs[j]=grit[(Math.floor(j/160)+12)&255]>>1
+ }
+ t={flags,wear,slabs,offset}
+ if(runwayCache.size>=24)runwayCache.clear()
+ runwayCache.set(width,t)
+ return t
+ }
  let shadeMask
  function fastView(s,route,type,cam){
  const {eye,right,up,forward}=cam,q=route.short,atlas=pack.atlas
@@ -986,12 +1023,13 @@ function create(canvas){
  const scale=-89/den,x0=(eye[0]*.011+s.time*.22)+(forward[0]*f+up[0]*v+right[0]*u)*scale
  const y0=eye[2]*.011+(forward[2]*f+up[2]*v+right[2]*u)*scale
  const gain=Math.min(1,(-den/f-.035)*5)
- for(let j=0;j<count;j++){
+ for(let j=0;j<count;j+=2){
  const x=x0+j*right[0]*scale,y=y0+j*right[2]*scale,a=Math.floor(x),b=Math.floor(y)
  const l=(b&511)*512,m=((b+1)&511)*512,r=a&511,t=(a+1)&511
  const d=x-a,e=y-b
  const noise=(pixels[l+r]*(1-d)+pixels[l+t]*d)*(1-e)+(pixels[m+r]*(1-d)+pixels[m+t]*d)*e
- out[i+j]=blendColor(air,noise>158?0xfffcfafa:0xffede7e3,Math.max(0,Math.min(201,(noise-123)*4))*gain|0)
+ out[i+j]=blendColor(air,0xfff6f3ef,Math.max(0,Math.min(201,(noise-123)*4))*gain|0)
+ if(j+1<count)out[i+j+1]=out[i+j]
  }
  }
  for(let row=0;row<h;row++){
@@ -1037,7 +1075,7 @@ function create(canvas){
  }
  }
  const temp=new Float64Array(12)
- let concrete,spacing,half,runwayY,runwayX,uxR,uyR,rxR,ryR,fxR,fyR,lengthR
+ let concrete,pavement,half,runwayY,runwayX,uxR,uyR,rxR,ryR,fxR,fyR,lengthR
  function triangle(ax,ay,az,bx,by,bz,cx,cy,cz,color,mat){
  if(by<ay){let x=ax,y=ay,z=az;ax=bx;ay=by;az=bz;bx=x;by=y;bz=z}
  if(cy<ay){let x=ax,y=ay,z=az;ax=cx;ay=cy;az=cz;cx=x;cy=y;cz=z}
@@ -1065,19 +1103,23 @@ function create(canvas){
  Z[i]=z
  if(mat===-1){
  const k=1/(z*f),u=i-y*w-w*.5,v=h*.5-y
- const side=Math.abs(runwayX+(fxR+rxR*u+uxR*v)*k),station=runwayY+(fyR+ryR*u+uyR*v)*k,along=Math.min(station,lengthR-station)
- const mark=along/500|0,track=side-Math.min(half*.43,34)+2.5
- const bars=mark>0&&mark<=6&&mark!==2&&along<lengthR*.5-370&&along-mark*500<75&&track>=0&&track<(mark<2?24:mark<5?16:8)&&track%8<5
- const paint=bars||Math.abs(side-half+3)<1.55||side<1.5&&along>410&&(station-410)%200<120||along>55&&along<205&&side>spacing*.38&&side<half-spacing*.55&&(side-spacing*.35)%spacing<spacing*.54||Math.abs(along-1000)<75&&Math.abs(side-Math.min(half*.61,49))<10
  const lateral=runwayX+(fxR+rxR*u+uxR*v)*k
- const hash=(Math.floor(lateral*4)*374761393^Math.floor(station*4)*668265263)
- const grain=(((hash^(hash>>>13))&31)-15)*Math.min(.58,z*43)
- const slab=((Math.floor(lateral/20)*37^Math.floor(station/22)*13)&7)-3
- const seam=z>.0028&&(side%20<.095||concrete&&station%22<.11)
- const lane=Math.max(0,1-Math.abs(side-11)*.092)*Math.min(1,(along-230)/580,(3240-along)/1800)
- const rubber=lane>0?lane*(12+((Math.floor(lateral*3)*73^Math.floor(station*.011)*51)&31)):0
- const tint=grain+slab*(concrete?1.35:.42)+(seam?-22:0)-rubber+Math.max(0,1-z*170)*15
- out[i]=(paint?0xffccd6d9:concrete?0xff747a7d:0xff514e4b)+65793*(tint|0)
+ const station=runwayY+(fyR+ryR*u+uyR*v)*k,along=Math.min(station,lengthR-station)
+ const q=(lateral*8+pavement.offset)|0,flag=pavement.flags[q]
+ let band=1
+ if(along>410&&(station-410)%200<120)band|=2
+ if(along>55&&along<205)band|=4
+ else if(along>925&&along<1075)band|=8
+ else if(along>500&&along<3500&&along<lengthR*.5-370&&along%500<75){
+ const set=along/500|0
+ band|=set===1?16:set===2?0:set<5?32:64
+ }
+ const grain=grit[((q>>1)&255)+(((station*4|0)&255)<<8)]*Math.min(1,z*72)
+ const seam=z>.0032&&((flag&128)||concrete&&station%22<.11)
+ const rubber=pavement.wear[q]
+ const dark=rubber&&along>230&&along<3240?rubber*Math.min(1,(along-230)/580,(3240-along)/1800):0
+ const tint=grain+pavement.slabs[q]+(seam?-18:0)-dark+Math.max(0,1-z*170)*15
+ out[i]=((flag&band)?0xffccd6d9:concrete?0xff747a7d:0xff514e4b)+65793*(tint|0)
  }else if(mat===3&&z>.00042){
  const x=i-y*w-w*.5
  const level=H+(up[1]*(h*.5-y)+forward[1]*f+right[1]*x)/(z*f)
@@ -1120,7 +1162,7 @@ function create(canvas){
  const mat=plane===2?-3:data[k+9]
  if(mat===-1){
  const vx=data[k+10]-data[k],vz=data[k+12]-data[k+2]
- half=data[k+5];lengthR=data[k+6];concrete=data[k+7];spacing=half/(half>88?8.5:half>60?6.5:4.5)
+ half=data[k+5];lengthR=data[k+6];concrete=data[k+7];pavement=paving(half)
  const second=data[k+13]>0
  const dx=second?(data[k+10]-data[k+20])/lengthR:vx/lengthR,dz=second?(data[k+12]-data[k+22])/lengthR:vz/lengthR
  const u=eye[0]-data[k],v=eye[2]-data[k+2]
@@ -1129,7 +1171,7 @@ function create(canvas){
  rxR=right[0]*dz-right[2]*dx;ryR=right[0]*dx+right[2]*dz
  fxR=(forward[0]*dz-forward[2]*dx)*f;fyR=(forward[0]*dx+forward[2]*dz)*f
  }
- const dist=Math.max(T[2],T[5],T[8])
+ const dist=mat===1?Math.min(T[2],T[5],T[8]):Math.max(T[2],T[5],T[8])
  let light=mat<0?1:.62+.41*Math.max(0,data[k+3]*.62+data[k+4]*.68-data[k+5]*.39)
  let color=mat===-1?0xff494642:mat===-2?0xffdededd:0xff000000|Math.min(255,data[k+6]*light*255)|(Math.min(255,data[k+7]*light*255)<<8)|(Math.min(255,data[k+8]*light*255)<<16)
  if(!plane&&mat>=0&&dist>900)color=blendColor(color,haze,Math.min(215,(dist-900)*.026)|0)
@@ -1192,6 +1234,11 @@ function create(canvas){
  mesh(planeCache.data,0,planeCache.data.length,2)
  }
  mesh(planeCache.data,0,planeCache.data.length,true)
+ if(planeCache.rotors.length){
+ const blades=new Mesh()
+ rotorMesh(blades,planeCache.rotors,s)
+ mesh(blades.v,0,blades.v.length,true)
+ }
  g.putImageData(frameData,0,0)
  }
  const layerMask=!!gl.getContextAttributes?.()?.stencil
@@ -2058,13 +2105,7 @@ function buildAirports(route,terrain,s,ends){let key=ends.join(',')+':'+route.a[
  draw('plane')
  if(airplane.rotors.length){
  const blades=new Mesh()
- for(const [x,y,z,r,n] of airplane.rotors){
- for(let j=0;j<n;j++){
- const angle=j*2*Math.PI/n+(s.engine?s.time*(39+s.throttle*90):.37)
- const p=(u,v)=>[x+r*(u*cos(angle)-v*sin(angle)),y+r*(u*sin(angle)+v*cos(angle)),z+.12*r*v]
- for(const [a,b,c,d,col] of [[.05,.33,.038,.092,carbon],[.33,.9,.092,.041,carbon],[.9,1,.041,.026,enamel]])blades.quad(p(a,c),p(a,-c),p(b,-d),p(b,d),col,11)
- }
- }
+ rotorMesh(blades,airplane.rotors,s)
  upload('rotors',blades);draw('rotors')
  }
  }
@@ -2603,9 +2644,22 @@ function monument(m,kind,x,y,z,h,code){
  label(name+'   '+hdg+'°',x,30,25,green)
  rect(0,162,89,48,'#0b161f');rect(W-112,162,112,48,'#0b161f')
  label(spd,45,196,32);label(alt,W-56,196,29)
+ const guide=route.guidance?.()
+ if(guide?.active&&!s.ground&&Math.abs(guide.loc)<25){
+ const span=Math.min(90,W*.255)
+ for(let i=-2;i<=2;i++){
+ round(x+i*span/2,295,3,'#fff')
+ round(x+span+5,191+i*42,3,'#fff')
+ }
+ const diamond=(xx,yy)=>{
+ g.save();g.translate(xx,yy);g.rotate(Math.PI/4);rect(-6,-6,12,12,'#ff8df1');g.restore()
+ }
+ diamond(x+clamp(guide.loc/2.5,-1,1)*span,295)
+ diamond(x+span+5,191+84*clamp(guide.gs,-1,1))
+ }
  label('V/S '+Math.round(s.vs)+'   '+(s.ap?'AP':'MAN'),x,364,25,'#83ffae')
  }else if(role==='N'){
- let dx=route.x-s.x,dz=route.z-s.z,ang=Math.atan2(dx,dz)-s.hdg*R
+ const threshold=route.arrivalLayout?.selected;let dx=(threshold?.tx??route.x)-s.x,dz=(threshold?.tz??route.z)-s.z,ang=Math.atan2(dx,dz)-s.hdg*R
  for(let r of [50,103,154]){g.strokeStyle='#547785';g.lineWidth=2;g.beginPath();g.arc(x,195,r,0,Math.PI*2);g.stroke()}
  g.save();g.translate(x,195);g.rotate(ang);rect(-2,-138,4,138,'#e677ef');round(0,-139,7,'#fff');g.restore()
  rect(x-19,194,38,4,'#fff');rect(x-2,176,4,38,'#fff')

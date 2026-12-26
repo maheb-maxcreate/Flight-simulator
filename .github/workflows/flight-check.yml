@@ -28,6 +28,7 @@ jobs:
           name: flight-check-${{ matrix.profile }}
           path: |
             checkpoints.png
+            city.png
             departure.png
             arrival.png
           retention-days: 3

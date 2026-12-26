@@ -23,6 +23,7 @@ jobs:
           name: webkit-flight
           path: |
             checkpoints.png
+            city.png
             departure.png
             arrival.png
           retention-days: 3

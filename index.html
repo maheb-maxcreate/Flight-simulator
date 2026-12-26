@@ -97,7 +97,7 @@ body.flightLock{overflow:hidden}
 @media(max-width:700px){#shots{grid-template-columns:repeat(3,1fr)}}
 </style></head>
 <body>
-<header class="top"><div class="brand"><span class="mark">✈</span><div>SKYLINE FLIGHT<small>FLIGHT SIMULATOR · 3.27.0</small></div></div><nav class="nav" aria-label="Main navigation"><button data-page="flight" class="active">Flight deck</button><button data-page="planner">Free flight</button><button data-page="training">Flight academy</button><button data-page="keys">Controls</button></nav><span class="pill" id="topStatus">● READY TO FLY</span></header>
+<header class="top"><div class="brand"><span class="mark">✈</span><div>SKYLINE FLIGHT<small>FLIGHT SIMULATOR · 3.27.1</small></div></div><nav class="nav" aria-label="Main navigation"><button data-page="flight" class="active">Flight deck</button><button data-page="planner">Free flight</button><button data-page="training">Flight academy</button><button data-page="keys">Controls</button></nav><span class="pill" id="topStatus">● READY TO FLY</span></header>
 <main id="flight" class="shell">
 <section><div class="stage" id="stage"><div id="check" hidden><a href="./">Manual flight</a><strong id="checkTitle">JFK → BOS · Test replay</strong><div id="checkStats"></div><div id="shots" hidden></div></div><button id="exitStage" hidden>Exit fullscreen</button><div id="miniMap" hidden></div><div id="report" hidden role="dialog" aria-labelledby="reportTitle"><div class="eyebrow" id="reportTag"></div><h2 id="reportTitle"></h2><p id="reportBody"></p><p id="reportDetail"></p><button class="primary" id="reportGo"></button><button id="retrySchool">Retry</button><button id="backSchool">Academy</button></div>
 <div id="coach" hidden><button id="retryCoach">Retry</button><b id="coachText"></b><span id="coachData"></span><small id="coachPower"></small><div id="schoolPad"><button id="schoolAction">E Start</button><button data-hold="Digit9">9 −</button><button data-hold="Digit0">0 +</button><button id="schoolIdle">Idle</button><button data-hold="ArrowLeft">←</button><button data-hold="ArrowDown">↓ Up</button><button data-hold="ArrowUp">↑ Down</button><button data-hold="ArrowRight">→</button><button id="schoolPause">Pause</button></div><div class="progress"><i id="coachBar"></i></div></div>
@@ -105,7 +105,7 @@ body.flightLock{overflow:hidden}
 <canvas id="world" aria-hidden="true"></canvas><canvas id="scene" aria-label="Interactive three-dimensional flight view"></canvas><div id="placeTag" hidden></div><div id="packPanel" hidden><article><div class="eyebrow" id="packRoute"></div><h2 id="packTitle">Preparing route</h2><div class="progress"><i id="packProgress"></i></div><div id="packDetail" role="status"></div><div id="packCities"></div><button id="packRetry" class="primary" hidden>Retry download</button><button id="packFly" hidden>Fly with reduced detail</button><button id="packPlan">Change flight</button></article></div><div id="photoWait" role="status" hidden></div><div class="overlay"><div class="hudtop"><div class="tag"><small>Aircraft</small><b id="airLabel">SF-172</b></div><div class="hudright"><div class="tag"><small id="weatherCue">H · Clear</small><b id="windLabel">CALM</b></div><div class="tag"><small id="fpsTimer">Flight time</small><b id="timer">00:00</b></div></div></div><div class="annunciators"><button id="powerFlag">ENGINE OFF · E</button><button id="brakeFlag">PARKING BRAKE ON · B</button><span id="speedCue" role="status"></span></div><div class="notice" id="notice">1 · E start engine   2 · B release brake   3 · Hold 0</div><div class="in-cockpit" id="cockpitStrip"><button data-switch="battery">BAT</button><button data-switch="avionicsPower">AVIONICS</button><button data-switch="fuelPump">FUEL</button><button data-switch="engine">ENGINE E</button><button data-switch="ap">AP</button><button data-switch="nav">GPS</button><button data-switch="gear">GEAR</button><button data-switch="lights">LIGHTS</button></div><div class="imagery-credit" id="imageryCredit">Scenery loading…</div><div class="hint"><span id="mouseHint">Click view to activate mouse yoke</span><span>9 less · 0 more · E start · B brake</span></div></div></div>
 <div class="flightkeys"><button id="repeatRamp">Boarding / exit</button><button id="quickBtn">Quick flight</button><button id="sharpBtn" title="Lock higher render resolution on slower devices">Detail · Auto</button><button id="weatherBtn">H · Weather</button><button id="parisFlight">Paris flyover</button><button id="wideView">3 · City view</button><button id="showMap">3D map</button><button id="sight">Look at landmark</button><button id="centerHead">Center view</button><button id="orbitBtn">C · 3D view</button><strong id="phase"></strong><span id="rollGuide" role="status"></span><span>↓ Nose up · ↑ Nose down</span><span>← Bank left · → Bank right</span><span>Q Left rudder · Z Right rudder</span></div>
 <div class="controls"><div class="control"><div class="control-label">Throttle <span id="throttleNum">0%</span></div><input id="throttle" type="range" min="0" max="100" value="0" aria-label="Throttle"><div class="directions"><button data-key="9">9 Less</button><button data-key="0">0 More</button></div></div><div class="control"><div class="control-label">Flaps <span id="flapNum">10°</span></div><input id="flaps" type="range" min="0" max="3" value="1" aria-label="Flaps"><div class="directions"><button data-key="Shift+F">Shift+F Retract</button><button data-key="F">F Extend</button></div></div><div class="control"><div class="control-label">Pitch trim <span id="trimNum">0%</span></div><input id="trim" type="range" min="-100" max="100" value="0" aria-label="Pitch trim"><div class="directions"><button data-key="Y">Y Nose down</button><button data-key="T">T Nose up</button></div></div><div class="control"><div class="control-label">Fuel remaining</div><div class="read" id="fuel">100<small> %</small></div></div></div>
-<div class="panel" style="margin-top:12px;padding:12px"><h2 class="title" style="margin-bottom:6px">Interactive cockpit <span class="eyebrow">Overhead &amp; pedestal</span></h2><div class="cockpit-toolbox"><button id="battery">BATTERY</button><button id="avionicsPower">AVIONICS</button><button id="fuelPump">FUEL PUMP</button><button id="starter">START ENG · E</button><button id="cutoff">CUTOFF · I</button><button id="pitot">PITOT HEAT</button><button id="antiIce">ANTI ICE</button><button id="beacon">BEACON</button></div><p class="smalltext" id="cockpitStatus" style="margin:8px 0 0">Electrical systems nominal.</p></div><div class="buttonbar" style="margin-top:12px"><button id="pause">Pause</button><button id="view">Change view</button><button id="mouse">Mouse yoke</button><button id="sound">Engine audio: Off</button><button id="reset">Restart flight</button><button id="fullscreen">Fullscreen</button></div>
+<div class="panel" style="margin-top:12px;padding:12px"><h2 class="title" style="margin-bottom:6px">Interactive cockpit <span class="eyebrow">Overhead &amp; pedestal</span></h2><div class="cockpit-toolbox"><button id="battery">BATTERY</button><button id="avionicsPower">AVIONICS</button><button id="fuelPump">FUEL PUMP</button><button id="starter">START ENG · E</button><button id="cutoff">CUTOFF · I</button><button id="pitot">PITOT HEAT</button><button id="antiIce">ANTI ICE</button><button id="beacon">BEACON</button></div><p class="smalltext" id="cockpitStatus" style="margin:8px 0 0">Electrical systems nominal.</p></div><div class="buttonbar" style="margin-top:12px"><button id="pause">Pause</button><button id="view">Change view</button><button id="mouse">Mouse yoke</button><button id="sound">Flight audio · Off</button><button id="reset">Restart flight</button><button id="fullscreen">Fullscreen</button></div>
 <div class="mobile-only panel" style="margin-top:12px"><div class="title">Touch yoke</div><div class="row"><button data-hold="ArrowLeft">Roll left</button><button data-hold="ArrowDown">Pitch up</button><button data-hold="ArrowUp">Pitch down</button><button data-hold="ArrowRight">Roll right</button></div></div>
 </section>
 <aside class="side"><div class="panel"><h2 class="title">Flight plan <span class="eyebrow" id="modeLabel">Training</span></h2><div class="route"><div><strong id="depCode">JFK</strong><p id="depName">New York</p></div><div class="arrow">→</div><div style="text-align:right"><strong id="arrCode">BOS</strong><p id="arrName">Boston</p></div></div><div class="map" id="map"><div id="globeFrame"><div id="globe" aria-label="3D satellite map"></div><span id="globeStatus">Loading 3D map…</span><canvas id="routeBackup" hidden aria-label="Live route and aircraft heading"></canvas><div id="globeBar"><button id="mapSize">Expand</button><button id="pilotMap">Recenter</button></div><div id="globeCredit">USGS · EOX Sentinel-2 · Mapzen · <a href="https://openfreemap.org/">OpenFreeMap</a> · <a href="https://openmaptiles.org/">OpenMapTiles</a> · <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap</a></div></div></div><div class="stats"><div><span class="subtle">Distance</span><b id="distance">162 NM</b></div><div><span class="subtle">Bearing</span><b id="bearing">054°</b></div><div><span class="subtle">Ground speed</span><b id="groundspeed">0 KT</b></div><div><span class="subtle">ETA</span><b id="eta">—</b></div></div><div class="progress"><i id="routeProgress"></i></div><div class="statusbar"><span class="pane-label">DEPARTURE RWY</span><strong id="depRwy">—</strong><span class="pane-label">ARRIVAL RWY</span><strong id="arrRwy">—</strong></div><canvas class="map" id="airportMap" aria-label="Airport runway layout" style="height:125px;margin-top:12px"></canvas></div>
@@ -118,8 +118,8 @@ body.flightLock{overflow:hidden}
 <section class="page" id="keys"><div class="eyebrow">Pilot reference</div><h1>Computer & mouse controls</h1><p class="pageintro">PC keyboard, mouse yoke and interactive cockpit. Hold flight controls for continuous input, then release to center. Press E to start, then B to release the parking brake. Hold 0 to accelerate. At the displayed speed hold ↓ or S to lift off. Press B again after touchdown to stop. Use 0 to increase throttle, 9 to decrease and E to start the engine.</p><div class="keys" id="keyList"></div><div class="panel" style="margin-top:14px"><h2 class="title">Mouse yoke</h2><p class="lesson">Drag in the cockpit to look around. Tap the labeled switches or drag the throttle lever up and down. Press M or select Mouse yoke to steer instead. Move left/right to bank, down to pitch up and up to pitch down. Scroll to adjust throttle. Press Esc or toggle Mouse yoke to release. Right-click the scenery to center your yoke. Keyboard inputs override the corresponding mouse axes.</p></div></section>
 <footer class="foot">SKYLINE FLIGHT · <a style="color:#a5c9de" href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md" target="_blank" rel="noopener">Mapzen/Terrarium elevation and source credits</a> · City and airport map features: <a style="color:#a5c9de" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a> · Regional imagery: NYS ITS Geospatial Services, CT ECO / UConn &amp; CT DEEP, RIGIS / RIDOT, MassGIS · Runways: OurAirports (public domain) · Imagery: <a style="color:#a5c9de" href="https://www.usgs.gov/programs/national-geospatial-program" target="_blank" rel="noopener">USGS National Geospatial Program</a> · <a style="color:#a5c9de" href="https://earthobservatory.nasa.gov/features/BlueMarble" target="_blank" rel="noopener">NASA Blue Marble / GIBS</a> · <a style="color:#a5c9de" href="https://geoservices.ign.fr/bdortho" target="_blank" rel="noopener">IGN Géoplateforme BD ORTHO</a>; <a style="color:#a5c9de" href="https://s2maps.eu/" target="_blank" rel="noopener">Sentinel-2 cloudless</a> by <a style="color:#a5c9de" href="https://maps.eox.at/" target="_blank" rel="noopener">EOX IT Services GmbH</a> (Contains modified Copernicus Sentinel data 2016, <a style="color:#a5c9de" href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>) · Not for real-world flight navigation or training</footer>
 <script src="runways.js?v=3.0.1"></script>
-<script src="geo.js?v=3.27.0"></script>
-<script src="world.js?v=3.27.0"></script>
+<script src="geo.js?v=3.27.1"></script>
+<script src="world.js?v=3.27.1"></script>
 <script>
 'use strict';
 const $=id=>document.getElementById(id), clamp=(n,a,b)=>Math.max(a,Math.min(b,n)), rad=Math.PI/180, nm=6076.12, wrap=a=>(a%360+360)%360, diff=(a,b)=>((a-b+540)%360)-180, mix=(a,b,t)=>a+(b-a)*t;
@@ -141,7 +141,7 @@ const controlGroups=[['Primary flight controls',[['Pitch up / down','↓ / ↑']
 function routeInfo(a,b){const p=a[2]*rad,q=b[2]*rad,d=diff(b[3],a[3])*rad;const h=Math.sin((q-p)/2)**2+Math.cos(p)*Math.cos(q)*Math.sin(d/2)**2;return {distance:3440.07*2*Math.asin(Math.sqrt(clamp(h,0,1))),bearing:wrap(Math.atan2(Math.sin(d)*Math.cos(q),Math.cos(p)*Math.sin(q)-Math.sin(p)*Math.cos(q)*Math.cos(d))/rad)}}
 function timeFmt(min){min=Math.round(min);return Number.isFinite(min)?Math.floor(min/60)+'h '+Math.round(min%60)+'m':'—'}
 function heading(n){return String(Math.round(wrap(n))%360).padStart(3,'0')+'°'}
-let s, config, model, route, lessonIndex=0, mission=null, keys=new Set(), mouseOn=false, mouseX=0,mouseY=0, page='flight', camera=0, audioCtx=null,osc=null,gain=null, soundOn=false, last=performance.now(), note='', noteUntil=0, stable=0;
+let s, config, model, route, lessonIndex=0, mission=null, keys=new Set(), mouseOn=false, mouseX=0,mouseY=0, page='flight', camera=0, flightAudio=null,soundOn=false, last=performance.now(), note='', noteUntil=0, stable=0;
 const canvas=$('scene'), ctx=canvas.getContext('2d');
 let geo=window.SkylineGeo||null,webgl=null,radio=[],radioKey='',radioPhase='';
 function init3D(){
@@ -375,12 +375,13 @@ function advanceFlight(now){
 document.addEventListener('visibilitychange',()=>{
  lastTick=null
  if(document.hidden){keys.clear();mouseX=mouseY=0}
+ flightAudio?.update()
 })
 if(typeof window.setInterval==='function')window.setInterval(()=>{
  if(clockReady&&!audit&&page==='flight')advanceFlight(performance.now())
 },25)
 
-function setup(c){chaseCard='';$('fpsTimer').textContent='Flight time';clockReady=false;lastTick=null;frameCount=0;frameStart=0;dragView=panelTap=leverDrag=null;panelHits=[];audit=null;$('check').hidden=true;if(mapExpanded)setGlobeSize(false);webgl?.clearPack?.();prepared=null;$('packPanel').hidden=true;clearSchool();sightIndex=-1;config={...c};model=aircrafts[c.aircraft];const a=airports.find(v=>v[0]===c.dep),b=airports.find(v=>v[0]===c.arr);route=routeInfo(a,b);route.sceneryAt=sceneryAt;route.a=a;route.b=b;route.x=Math.sin(route.bearing*rad)*route.distance*nm;route.z=Math.cos(route.bearing*rad)*route.distance*nm;if(geo){let p=geo.project(b[2],b[3],a);route.x=p[0];route.z=p[1];route.departureLayout=geo.runwayData(a,a,route.bearing);route.arrivalLayout=geo.runwayData(a,b,route.bearing);route.runways=[...route.departureLayout.all,...route.arrivalLayout.all];if(c.quick&&route.departureLayout.selected&&route.arrivalLayout.selected)shorten(route,model);if(!route.short&&[c.dep,c.arr].includes('CDG'))route.paris=geo.project(48.8583,2.2945,a)}let air=c.start==='air',approach=c.start==='approach';s={sharp:sharpView,quick:!!c.quick&&!!route.arrivalLayout?.selected,lookX:0,lookY:-.16,orbit:-.58,tilt:.26,touchdown:false,battery:true,avionicsPower:true,fuelPump:true,pitot:false,antiIce:false,beacon:true,x:0,z:0,alt:5,spd:0,vs:0,pitch:0,roll:0,aoa:0,load:1,tas:0,failed:false,hdg:route.bearing,throttle:0,flaps:1,trim:0,engine:air||approach,brake:true,gear:true,spoiler:false,lights:true,ap:false,nav:false,weather:c.weather,fuel:100,ground:true,crash:false,landed:false,paused:false,time:0,gs:0,scale:1};if(air||approach){s.ground=false;s.brake=false;s.gear=approach||model.gearFixed;s.flaps=approach?2:0;s.spd=approach?model.stall*1.42:model.cruise;s.throttle=approach?.36:.68;s.alt=approach?740:3000;s.pitch=approach?-3:2;let offset=approach?3.1*nm:Math.min(route.distance*.36,35)*nm;s.x=approach?route.x- Math.sin(route.bearing*rad)*offset:Math.sin(route.bearing*rad)*offset;s.z=approach?route.z-Math.cos(route.bearing*rad)*offset:Math.cos(route.bearing*rad)*offset;}if(geo&&route.departureLayout?.selected&&route.arrivalLayout?.selected){let d=route.departureLayout.selected,v=route.arrivalLayout.selected;if(!air&&!approach){s.hdg=d.heading;s.x=d.tx+Math.sin(d.heading*rad)*250;s.z=d.tz+Math.cos(d.heading*rad)*250;s.alt=Math.max(0,d.elev)+5;}else if(approach){s.hdg=v.heading;let off=3.0*nm;s.x=v.tx-Math.sin(v.heading*rad)*off;s.z=v.tz-Math.cos(v.heading*rad)*off;s.alt=Math.max(0,v.elev)+3.0*nm*Math.tan(3*rad)+50;}else if(route.short){let q=route.short;s.x=q.ox+q.ux*q.length*.08;s.z=q.oz+q.uz*q.length*.08;s.alt=q.base+Math.min(1800,q.length*.018)}else{s.alt=Math.max(3000,terrain(s.x,s.z)+1300)}}route.displayDistance=approach?target().d:route.distance;if(mission?.goal==='engineout'){s.failed=true;s.engine=false;s.throttle=0;s.alt=geo?Math.max(0,route.arrivalLayout?.selected?.elev||0)+1050:850;s.spd=model.stall*1.65;s.flaps=0;}radio=[];radioPhase='';atc('ATIS',route.a[0]+' information Alpha. '+c.weather.toUpperCase()+'. Flight simulation only.');if(c.start==='approach')atc('APPROACH','Continue final, runway lights in sight when visual.');lessonIndex=0;stable=0;camera=s.quick?1:0;if(c.scenic&&route.paris){
+function setup(c){chaseCard='';$('fpsTimer').textContent='Flight time';clockReady=false;lastTick=null;frameCount=0;frameStart=0;dragView=panelTap=leverDrag=null;panelHits=[];audit=null;$('check').hidden=true;if(mapExpanded)setGlobeSize(false);webgl?.clearPack?.();prepared=null;$('packPanel').hidden=true;clearSchool();sightIndex=-1;config={...c};model=aircrafts[c.aircraft];const a=airports.find(v=>v[0]===c.dep),b=airports.find(v=>v[0]===c.arr);route=routeInfo(a,b);route.sceneryAt=sceneryAt;route.guidance=ils;route.a=a;route.b=b;route.x=Math.sin(route.bearing*rad)*route.distance*nm;route.z=Math.cos(route.bearing*rad)*route.distance*nm;if(geo){let p=geo.project(b[2],b[3],a);route.x=p[0];route.z=p[1];route.departureLayout=geo.runwayData(a,a,route.bearing);route.arrivalLayout=geo.runwayData(a,b,route.bearing);route.runways=[...route.departureLayout.all,...route.arrivalLayout.all];if(c.quick&&route.departureLayout.selected&&route.arrivalLayout.selected)shorten(route,model);if(!route.short&&[c.dep,c.arr].includes('CDG'))route.paris=geo.project(48.8583,2.2945,a)}let air=c.start==='air',approach=c.start==='approach';s={sharp:sharpView,quick:!!c.quick&&!!route.arrivalLayout?.selected,lookX:0,lookY:-.16,orbit:-.58,tilt:.26,touchdown:false,battery:true,avionicsPower:true,fuelPump:true,pitot:false,antiIce:false,beacon:true,x:0,z:0,alt:5,spd:0,vs:0,pitch:0,roll:0,aoa:0,load:1,tas:0,failed:false,hdg:route.bearing,throttle:0,flaps:1,trim:0,engine:air||approach,brake:true,gear:true,spoiler:false,lights:true,ap:false,nav:false,weather:c.weather,fuel:100,ground:true,crash:false,landed:false,paused:false,time:0,gs:0,scale:1};if(air||approach){s.ground=false;s.brake=false;s.gear=approach||model.gearFixed;s.flaps=approach?2:0;s.spd=approach?model.stall*1.42:model.cruise;s.throttle=approach?.36:.68;s.alt=approach?740:3000;s.pitch=approach?-3:2;let offset=approach?3.1*nm:Math.min(route.distance*.36,35)*nm;s.x=approach?route.x- Math.sin(route.bearing*rad)*offset:Math.sin(route.bearing*rad)*offset;s.z=approach?route.z-Math.cos(route.bearing*rad)*offset:Math.cos(route.bearing*rad)*offset;}if(geo&&route.departureLayout?.selected&&route.arrivalLayout?.selected){let d=route.departureLayout.selected,v=route.arrivalLayout.selected;if(!air&&!approach){s.hdg=d.heading;s.x=d.tx+Math.sin(d.heading*rad)*250;s.z=d.tz+Math.cos(d.heading*rad)*250;s.alt=Math.max(0,d.elev)+5;}else if(approach){s.hdg=v.heading;let off=3.0*nm;s.x=v.tx-Math.sin(v.heading*rad)*off;s.z=v.tz-Math.cos(v.heading*rad)*off;s.alt=Math.max(0,v.elev)+3.0*nm*Math.tan(3*rad)+50;}else if(route.short){let q=route.short;s.x=q.ox+q.ux*q.length*.08;s.z=q.oz+q.uz*q.length*.08;s.alt=q.base+Math.min(1800,q.length*.018)}else{s.alt=Math.max(3000,terrain(s.x,s.z)+1300)}}route.displayDistance=approach?target().d:route.distance;if(mission?.goal==='engineout'){s.failed=true;s.engine=false;s.throttle=0;s.alt=geo?Math.max(0,route.arrivalLayout?.selected?.elev||0)+1050:850;s.spd=model.stall*1.65;s.flaps=0;}radio=[];radioPhase='';atc('ATIS',route.a[0]+' information Alpha. '+c.weather.toUpperCase()+'. Flight simulation only.');if(c.start==='approach')atc('APPROACH','Continue final, runway lights in sight when visual.');lessonIndex=0;stable=0;camera=s.quick?1:0;if(c.scenic&&route.paris){
  let [x,z]=route.paris
  Object.assign(s,{scenic:true,x:x+.682*2640,z:z-.731*2640,alt:1190,hdg:338,spd:model.cruise*.88,orbit:-.138,tilt:.22,paused:true})
  camera=1
@@ -661,7 +662,76 @@ window.addEventListener('keyup',e=>{advanceFlight(performance.now());keys.delete
  if(camera===0&&webgl&&!dragView){const hit=panelHit(e);canvas.style.cursor=hit?'pointer':'grab';canvas.title=hit?(panelNames[hit.id]||'Drag up or down for throttle'):''}else{canvas.style.cursor='';canvas.title=''}
  if(camera===0&&dragView){s.lookX=dragView[2]-(e.clientX-dragView[0])*.006;s.lookY=clamp(dragView[3]+(e.clientY-dragView[1])*.005,-1.12,1.2);return}if(camera===1&&dragView){s.orbit=dragView[2]-(e.clientX-dragView[0])*.009;s.tilt=clamp(dragView[3]+(e.clientY-dragView[1])*.006,.05,1.35);return}if(!mouseOn)return;let r=canvas.getBoundingClientRect();mouseX=clamp((e.clientX-r.left-r.width/2)/(r.width*.32),-1,1);mouseY=clamp((e.clientY-r.top-r.height*.47)/(r.height*.30),-1,1)});canvas.addEventListener('pointerleave',()=>{mouseX=mouseY=0});canvas.addEventListener('contextmenu',e=>{e.preventDefault();mouseX=mouseY=0});canvas.addEventListener('wheel',e=>{if(!mouseOn&&camera===1&&!s.wide&&!s.scenic){e.preventDefault();s.chaseZoom=clamp((s.chaseZoom||1.47)+Math.sign(e.deltaY)*.11,1.06,2.95)}else if(mouseOn){e.preventDefault();s.throttle=clamp(s.throttle-Math.sign(e.deltaY)*.05,0,1);sync()}},{passive:false});
 document.querySelectorAll('[data-hold]').forEach(b=>{b.onpointerdown=e=>{b.setPointerCapture(e.pointerId);keys.add(b.dataset.hold)};b.onpointerup=b.onpointercancel=()=>keys.delete(b.dataset.hold)});
-function audio(){if(!audioCtx){audioCtx=new (window.AudioContext||window.webkitAudioContext)();osc=audioCtx.createOscillator();gain=audioCtx.createGain();let filter=audioCtx.createBiquadFilter();filter.type='lowpass';filter.frequency.value=135;osc.type='sawtooth';osc.connect(filter).connect(gain).connect(audioCtx.destination);gain.gain.value=0;osc.start()}audioCtx.resume();soundOn=!soundOn;sync()}
+function makeFlightAudio(ctx){
+ const output=ctx.createGain()
+ output.gain.value=0
+ output.connect(ctx.destination)
+ const buffer=ctx.createBuffer(1,ctx.sampleRate*3,ctx.sampleRate)
+ const samples=buffer.getChannelData(0)
+ for(let i=0;i<samples.length;i++)samples[i]=Math.random()*2-1
+ function layer(kind,cutoff,q){
+ const noise=kind==='noise'
+ const source=noise?ctx.createBufferSource():ctx.createOscillator()
+ if(noise){source.buffer=buffer;source.loop=true}
+ else source.type=kind
+ const tone=ctx.createBiquadFilter(),level=ctx.createGain()
+ tone.type=noise?'bandpass':'lowpass'
+ tone.frequency.value=cutoff;tone.Q.value=q
+ level.gain.value=0
+ source.connect(tone).connect(level).connect(output)
+ source.start(0,noise?Math.random()*2:0)
+ return (pitch,volume,filter,ramp=.1)=>{
+ const now=ctx.currentTime
+ if(!noise)source.frequency.setTargetAtTime(pitch,now,ramp)
+ tone.frequency.setTargetAtTime(filter,now,ramp)
+ level.gain.setTargetAtTime(volume,now,ramp)
+ }
+ }
+ const low=layer('sawtooth',155,.7),fan=layer('triangle',750,.6),jet=layer('noise',750,.85)
+ const wind=layer('noise',360,.95),wheels=layer('noise',100,1.2),alarm=layer('sine',1300,.75)
+ let next=0,active=false,prev=null,prevGround=true,impact=-2
+ function update(){
+ const now=ctx.currentTime
+ const live=soundOn&&page==='flight'&&!s.paused&&!document.hidden&&!s.crash&&!mapExpanded
+ if(live!==active){
+ output.gain.setTargetAtTime(live?.76:0,now,.025)
+ active=live;next=0
+ if(!live)prev=null
+ }
+ if(!live||now<next&&prev===s&&s.ground===prevGround)return
+ next=now+.05
+ const type=config.aircraft,prop=type==='trainer'||type==='twin'||type==='c130'
+ const military=type==='f16'||type==='f18',inside=camera===0
+ const running=s.engine&&s.fuelPump&&!s.failed&&s.fuel>0
+ const power=running?s.throttle:0,volume=running?(inside?.66:1):0
+ const speed=clamp(s.spd/model.cruise,0,1.6)
+ const rpm=prop?(type==='trainer'?29+power*63:type==='twin'?42+power*85:67+power*68):38+power*52
+ low(rpm,volume*(prop?.075+.065*power:.044+.05*power),rpm*(inside?2.4:4.2),prop?.14:.49)
+ fan(prop?rpm*2.012:(military?560:270)+power*630,volume*(prop?.022:.017+power*.009),inside?680:1850,prop?.17:.5)
+ jet(0,volume*(prop?.018:.095+power*(military?.32:.17)),(inside?.5:1)*(350+power*880),.26)
+ wind(0,(inside?.049:.084)*speed*speed*(s.gear?1.22:1)+(s.weather==='rain'?.05:0),340+speed*(inside?355:690))
+ if(prev===s&&s.ground&&!prevGround&&s.touchdown)impact=now
+ if(prev!==s)impact=-2
+ prev=s;prevGround=s.ground
+ const rolling=s.ground?Math.min(1,s.spd/65):0
+ const contact=Math.max(0,1-(now-impact)*3)
+ wheels(0,rolling*(.13+(s.brake||down('Space')?.09:0))+contact*.34,90+rolling*115+contact*580,.025)
+ const stall=model.stall*(1-.065*s.flaps)*Math.sqrt(1/Math.max(.58,Math.cos(s.roll*rad)))
+ const warning=!s.ground&&(s.spd<stall*1.02||s.aoa>17)&&s.alt-terrain(s.x,s.z)>20
+ alarm(820,warning?.038:0,1280,.025)
+ }
+ return {ctx,update}
+}
+function audio(){
+ try{
+ if(!flightAudio)flightAudio=makeFlightAudio(new (window.AudioContext||window.webkitAudioContext)())
+ const instance=flightAudio
+ soundOn=!soundOn
+ if(soundOn)instance.ctx.resume().catch(()=>{soundOn=false;instance.update();sync();say('Tap flight audio to retry')})
+ instance.update()
+ }catch{soundOn=false;say('Flight audio unavailable')}
+ sync()
+}
 $('sound').onclick=audio;
 function down(...v){return v.some(k=>keys.has(k))?1:0}
 function target(){
@@ -904,7 +974,7 @@ function sync(){if(!s)return;$('stage').classList.toggle('inside',camera===0);
  $('orbitBtn').textContent=['C · HUD','C · Cockpit','C · 3D chase'][camera]
 
 const running=s.engine&&!s.failed&&s.fuel>0,ready=s.ground&&!s.touchdown&&!s.brake&&running&&s.spd>=model.rotate
-$('powerFlag').textContent=running?'ENGINE ON · I':'ENGINE OFF · E'
+$('powerFlag').textContent=running?'ENGINE ON · E':'ENGINE OFF · E'
 $('powerFlag').classList.toggle('alert',!running)
 $('brakeFlag').textContent=s.brake?'PARKING BRAKE ON · B':'PARKING BRAKE OFF · B'
 $('brakeFlag').classList.toggle('alert',s.brake)
@@ -919,7 +989,7 @@ const local=sceneryAt(route,s.x,s.z),here=local.current,guide=departureGuide()
  const dx=here.x-s.x,dz=here.z-s.z,side=dx*Math.cos(s.hdg*rad)-dz*Math.sin(s.hdg*rad)
  tag.textContent=(side<0?'◀  ':'')+here.name+(side>=0?'  ▶':'')+'   ·   '+(here.index+1)+' / '+route.short.stops.length
  }
- if($('rollGuide').textContent!==guide)$('rollGuide').textContent=guide;for(let id of ['battery','avionicsPower','fuelPump','pitot','antiIce','beacon']){$(id).classList.toggle('active',s[id]);let label={battery:'BATTERY',avionicsPower:'AVIONICS',fuelPump:'FUEL PUMP',pitot:'PITOT HEAT',antiIce:'ANTI ICE',beacon:'BEACON'}[id];$(id).textContent=label+' '+(s[id]?'ON':'OFF')}$('starter').textContent=s.engine?'STOP ENG · E':'START ENG · E';$('starter').classList.toggle('active',s.engine);$('cockpitStrip').classList.toggle('hidden',camera!==0||!!webgl?.controls);document.querySelectorAll('[data-switch]').forEach(b=>b.classList.toggle('active',!!s[b.dataset.switch]));$('cockpitStatus').textContent=!s.battery?'Battery off · instruments unpowered':!s.avionicsPower?'Avionics master off':!s.fuelPump?'Fuel pump off · engine cutoff':s.engine?'Engine running · electrical systems nominal':'Engine stopped · press E to start';if(!s.avionicsPower){s.ap=false;s.nav=false;}for(const [id,p] of Object.entries(switchMap)){const b=$(id),on=s[p];b.classList.toggle('active',on);b.querySelector('span').textContent=p==='gear'?(on?'DOWN':'UP'):p==='brake'?(on?'SET':'OFF'):(on?'ON':'OFF')}$('weather').querySelector('span').textContent=s.weather.toUpperCase();$('throttle').value=Math.round(s.throttle*100);$('flaps').value=s.flaps;$('trim').value=Math.round(s.trim*100);$('throttleNum').textContent=Math.round(s.throttle*100)+'%';$('flapNum').textContent=s.flaps*10+'°';$('trimNum').textContent=Math.round(s.trim*100)+'%';$('fuel').innerHTML=Math.round(s.fuel)+'<small> %</small>';$('pause').textContent=s.paused?'Resume':'Pause';$('view').textContent=['View: Cockpit','View: External','View: HUD'][camera];$('mouse').classList.toggle('active',mouseOn);$('mouseHint').textContent=mouseOn?'Mouse yoke active • right-click to center':camera===1?'Drag to orbit · Wheel to zoom · C cockpit':camera===0?'Tap switches · Drag to look · M steer':'Click view to activate mouse yoke';$('sound').textContent='Engine audio: '+(soundOn?'On':'Off')}
+ if($('rollGuide').textContent!==guide)$('rollGuide').textContent=guide;for(let id of ['battery','avionicsPower','fuelPump','pitot','antiIce','beacon']){$(id).classList.toggle('active',s[id]);let label={battery:'BATTERY',avionicsPower:'AVIONICS',fuelPump:'FUEL PUMP',pitot:'PITOT HEAT',antiIce:'ANTI ICE',beacon:'BEACON'}[id];$(id).textContent=label+' '+(s[id]?'ON':'OFF')}$('starter').textContent=s.engine?'STOP ENG · E':'START ENG · E';$('starter').classList.toggle('active',s.engine);$('cockpitStrip').classList.toggle('hidden',camera!==0||!!webgl?.controls);document.querySelectorAll('[data-switch]').forEach(b=>b.classList.toggle('active',!!s[b.dataset.switch]));$('cockpitStatus').textContent=!s.battery?'Battery off · instruments unpowered':!s.avionicsPower?'Avionics master off':!s.fuelPump?'Fuel pump off · engine cutoff':s.engine?'Engine running · electrical systems nominal':'Engine stopped · press E to start';if(!s.avionicsPower){s.ap=false;s.nav=false;}for(const [id,p] of Object.entries(switchMap)){const b=$(id),on=s[p];b.classList.toggle('active',on);b.querySelector('span').textContent=p==='gear'?(on?'DOWN':'UP'):p==='brake'?(on?'SET':'OFF'):(on?'ON':'OFF')}$('weather').querySelector('span').textContent=s.weather.toUpperCase();$('throttle').value=Math.round(s.throttle*100);$('flaps').value=s.flaps;$('trim').value=Math.round(s.trim*100);$('throttleNum').textContent=Math.round(s.throttle*100)+'%';$('flapNum').textContent=s.flaps*10+'°';$('trimNum').textContent=Math.round(s.trim*100)+'%';$('fuel').innerHTML=Math.round(s.fuel)+'<small> %</small>';$('pause').textContent=s.paused?'Resume':'Pause';$('view').textContent=['View: Cockpit','View: External','View: HUD'][camera];$('mouse').classList.toggle('active',mouseOn);$('mouseHint').textContent=mouseOn?'Mouse yoke active • right-click to center':camera===1?'Drag to orbit · Wheel to zoom · C cockpit':camera===0?'Tap switches · Drag to look · M steer':'Click view to activate mouse yoke';$('sound').textContent='Flight audio · '+(soundOn?'On':'Off')}
 function drawAirportMap(){let m=$('airportMap'),g=m.getContext('2d'),[w,h]=resize(m);g.fillStyle='#101d27';g.fillRect(0,0,w,h);let {arrival,current,passed,along}=sceneryAt(route,s.x,s.z)
  if(current){
  const stops=route.short.stops,next=stops[passed]?.name||route.b[1]
@@ -961,8 +1031,50 @@ function render(){
  try{webgl.render(s,route,camera,config.aircraft,terrain);if(!ramp)renderCockpit()}
  catch(e){console.error(e);webgl=null;$('rendererLabel').textContent='3D RENDER ERROR'}
 }
-function drawHUD(g,W,H,cam){let center=H*.46, font=Math.max(11,W*.014), x1=W*.12,x2=W*.88, y=H*.19;g.fillStyle='#0b1b2baf';g.strokeStyle='#b0e7f3a0';g.lineWidth=1;for(let [x,label,value,unit] of [[x1,'AIRSPEED',Math.round(s.spd),'KT'],[x2,'ALTITUDE',Math.round(s.alt),'FT']]){let ww=W*.118,hh=H*.085;g.fillRect(x-ww/2,y,ww,hh);g.strokeRect(x-ww/2,y,ww,hh);g.textAlign='center';g.font='bold '+font*.75+'px system-ui';g.fillStyle='#a7e8f4';g.fillText(label,x,y+font);g.font='bold '+font*1.45+'px monospace';g.fillStyle='#f0fbff';g.fillText(value,x,y+font*2.65);g.font=font*.65+'px system-ui';g.fillText(unit,x,y+font*3.6);g.fillStyle='#0b1b2baf'}
-g.textAlign='center';g.font='bold '+font+'px monospace';g.fillStyle='#d4f8ff';g.fillText('HDG '+heading(s.hdg),W/2,H*.15);g.strokeStyle='#cff7ffa8';g.lineWidth=1.5;for(let i=-3;i<=3;i++){let x=W/2+i*W*.046;g.beginPath();g.moveTo(x,H*.166);g.lineTo(x,H*.179);g.stroke();if(i!==0)g.fillText(String(Math.round(wrap(s.hdg+i*10))).padStart(3,'0'),x,H*.202)}g.save();g.translate(W/2,center);g.rotate(s.roll*rad);for(let a=-20;a<=20;a+=5){let py=(s.pitch-a)*H*.012;if(Math.abs(py)>H*.21)continue;let span=a===0?W*.11:W*.045;g.beginPath();g.moveTo(-span,py);g.lineTo(-W*.024,py);g.moveTo(W*.024,py);g.lineTo(span,py);g.stroke();if(a!==0){g.font=Math.max(10,font*.77)+'px monospace';g.fillText(a,-span-12,py+4);g.fillText(a,span+12,py+4)}}g.restore();g.strokeStyle='#f1dd78';g.lineWidth=2;g.beginPath();g.moveTo(W*.452,center);g.lineTo(W*.48,center);g.lineTo(W*.486,center+6);g.moveTo(W*.548,center);g.lineTo(W*.52,center);g.lineTo(W*.514,center+6);g.stroke();g.fillStyle='#f1dd78';g.fillRect(W/2-2,center-2,4,4);g.textAlign='left';g.font='bold '+font*.8+'px monospace';g.fillStyle='#d3f8ff';g.fillText('VS '+Math.round(s.vs)+' FPM',W*.06,H*.59);g.fillText('NAV '+heading(target().h),W*.77,H*.59);if(cam!==0){g.fillText('THR '+Math.round(s.throttle*100)+'%  FLAP '+s.flaps*10+'°',W*.06,H*.83);g.fillText('GEAR '+(s.gear?'DOWN':'UP'),W*.78,H*.83)}}
+function flightVector(state){
+ const roll=state.roll*rad,pitch=state.pitch*rad
+ const drift=diff(state.track??state.hdg,state.hdg)*rad
+ const horizontal=Math.max(1,(state.gs||state.tas||state.spd)/(state.travelFactor||1))*nm/60
+ const across=Math.sin(drift)*horizontal,along=Math.cos(drift)*horizontal
+ const forward=along*Math.cos(pitch)+state.vs*Math.sin(pitch)
+ if(forward<1)return null
+ const up=state.vs*Math.cos(pitch)-along*Math.sin(pitch)
+ return {x:(across*Math.cos(roll)-up*Math.sin(roll))/forward,y:-(across*Math.sin(roll)+up*Math.cos(roll))/forward}
+}
+function drawVelocity(g,W,H){
+ if(s.ground||s.spd<18)return
+ const point=flightVector(s)
+ if(!point||Math.abs(point.x)*H>.48*W||Math.abs(point.y)>.47)return
+ const x=W/2+point.x*H*.77,y=H/2+point.y*H*.77,r=Math.max(5,H*.012)
+ g.save();g.strokeStyle='#86ffb4';g.lineWidth=2
+ g.beginPath();g.arc(x,y,r,0,2*Math.PI)
+ g.moveTo(x-r,y);g.lineTo(x-r*2.35,y)
+ g.moveTo(x+r,y);g.lineTo(x+r*2.35,y)
+ g.moveTo(x,y-r);g.lineTo(x,y-1.8*r)
+ g.stroke();g.restore()
+}
+function approachScale(g,W,H,guide){
+ const x=W*.5,y=H*.5,span=Math.min(W*.115,H*.177)
+ const row=y+span*.86,col=x+span*1.14
+ g.save();g.lineWidth=1.6;g.shadowColor='#071726';g.shadowBlur=3
+ g.strokeStyle='#f1f9ff'
+ for(let i=-2;i<=2;i++){
+ const t=i*span*.5
+ g.beginPath();g.arc(x+t,row,i?2:3,0,Math.PI*2);g.stroke()
+ g.beginPath();g.arc(col,y+t,i?2:3,0,Math.PI*2);g.stroke()
+ }
+ const diamond=(a,b)=>{
+ g.fillStyle='#ff83f0';g.beginPath();g.moveTo(a-6,b);g.lineTo(a,b-7)
+ g.lineTo(a+6,b);g.lineTo(a,b+7);g.closePath();g.fill()
+ }
+ diamond(x+clamp(guide.loc/2.5,-1,1)*span,row)
+ diamond(col,y+clamp(guide.gs,-1,1)*span)
+ g.font='bold '+Math.max(11,W*.012)+'px monospace';g.textAlign='center';g.fillStyle='#ffeaff'
+ g.fillText('ILS  '+(route.arrivalLayout?.selected?.head||'')+'   '+target().d.toFixed(1)+' NM',x,row+21)
+ g.restore()
+}
+function drawHUD(g,W,H,cam){let center=H*.5, font=Math.max(11,W*.014), x1=W*.12,x2=W*.88, y=H*.19;g.fillStyle='#0b1b2baf';g.strokeStyle='#b0e7f3a0';g.lineWidth=1;for(let [x,label,value,unit] of [[x1,'AIRSPEED',Math.round(s.spd),'KT'],[x2,'ALTITUDE',Math.round(s.alt),'FT']]){let ww=W*.118,hh=H*.085;g.fillRect(x-ww/2,y,ww,hh);g.strokeRect(x-ww/2,y,ww,hh);g.textAlign='center';g.font='bold '+font*.75+'px system-ui';g.fillStyle='#a7e8f4';g.fillText(label,x,y+font);g.font='bold '+font*1.45+'px monospace';g.fillStyle='#f0fbff';g.fillText(value,x,y+font*2.65);g.font=font*.65+'px system-ui';g.fillText(unit,x,y+font*3.6);g.fillStyle='#0b1b2baf'}
+g.textAlign='center';g.font='bold '+font+'px monospace';g.fillStyle='#d4f8ff';g.fillText('HDG '+heading(s.hdg),W/2,H*.15);g.strokeStyle='#cff7ffa8';g.lineWidth=1.5;for(let i=-3;i<=3;i++){let x=W/2+i*W*.046;g.beginPath();g.moveTo(x,H*.166);g.lineTo(x,H*.179);g.stroke();if(i!==0)g.fillText(String(Math.round(wrap(s.hdg+i*10))).padStart(3,'0'),x,H*.202)}g.save();g.translate(W/2,center);g.rotate(s.roll*rad);for(let a=-20;a<=20;a+=5){let py=Math.tan((s.pitch-a)*rad)*H*.77;if(Math.abs(py)>H*.21)continue;let span=a===0?W*.11:W*.045;g.beginPath();g.moveTo(-span,py);g.lineTo(-W*.024,py);g.moveTo(W*.024,py);g.lineTo(span,py);g.stroke();if(a!==0){g.font=Math.max(10,font*.77)+'px monospace';g.fillText(a,-span-12,py+4);g.fillText(a,span+12,py+4)}}g.restore();g.strokeStyle='#f1dd78';g.lineWidth=2;g.beginPath();g.moveTo(W*.452,center);g.lineTo(W*.48,center);g.lineTo(W*.486,center+6);g.moveTo(W*.548,center);g.lineTo(W*.52,center);g.lineTo(W*.514,center+6);g.stroke();g.fillStyle='#f1dd78';g.fillRect(W/2-2,center-2,4,4);g.textAlign='left';g.font='bold '+font*.8+'px monospace';g.fillStyle='#d3f8ff';g.fillText('VS '+Math.round(s.vs)+' FPM',W*.06,H*.59);g.fillText('NAV '+heading(target().h),W*.77,H*.59);if(cam!==0){g.fillText('THR '+Math.round(s.throttle*100)+'%  FLAP '+s.flaps*10+'°',W*.06,H*.83);g.fillText('GEAR '+(s.gear?'DOWN':'UP'),W*.78,H*.83)}}
 let chaseCard=''
 function renderCockpit(){
  const [W,H]=resize(canvas),g=ctx
@@ -973,7 +1085,10 @@ function renderCockpit(){
  else g.clearRect(0,0,W,H)
  chaseCard=card
  if(s.weather==='rain'){g.strokeStyle='#d6e4ed66';g.lineWidth=1;for(let i=0;i<150;i++){let x=(rand(i,7)*W+s.time*75)%W,y=(rand(i,18)*H+s.time*270)%H;g.beginPath();g.moveTo(x,y);g.lineTo(x-14,y+35);g.stroke()}}
-if(camera===1){g.fillStyle='#071624cc';g.fillRect(12,H*.37,103,64);g.fillStyle='#d7faff';g.font='bold 13px monospace';g.textAlign='left';g.fillText(Math.round(s.spd)+' KT',22,H*.37+17);g.fillText(Math.round(s.alt-terrain(s.x,s.z)-5)+' FT AGL',22,H*.37+35);g.fillText(heading(s.hdg),22,H*.37+53)}if(s.avionicsPower&&camera===2){g.shadowColor='#0b1b26';g.shadowBlur=3;drawHUD(g,W,H,camera);g.shadowBlur=0}let guide=camera===2&&ils();if(guide&&guide.active&&!s.ground){let centerX=W*.5,centerY=H*.46;g.strokeStyle='#ed7aeb';g.fillStyle='#ed7aeb';g.lineWidth=2;let x=centerX+clamp(guide.loc*8,-1,1)*W*.092,y=centerY+clamp(guide.gs*.8,-1,1)*H*.12;g.beginPath();g.moveTo(x,centerY-H*.056);g.lineTo(x,centerY+H*.056);g.moveTo(centerX-W*.04,y);g.lineTo(centerX+W*.04,y);g.stroke();g.font='bold '+Math.max(11,W*.011)+'px monospace';g.fillText('ILS',W*.5-W*.02,H*.61)}
+if(camera===1){g.fillStyle='#071624cc';g.fillRect(12,H*.37,103,64);g.fillStyle='#d7faff';g.font='bold 13px monospace';g.textAlign='left';g.fillText(Math.round(s.spd)+' KT',22,H*.37+17);g.fillText(Math.round(s.alt-terrain(s.x,s.z)-5)+' FT AGL',22,H*.37+35);g.fillText(heading(s.hdg),22,H*.37+53)}if(s.avionicsPower&&camera===2){g.shadowColor='#0b1b26';g.shadowBlur=3;drawHUD(g,W,H,camera);drawVelocity(g,W,H);g.shadowBlur=0
+ const guide=ils()
+ if(guide.active&&!s.ground&&Math.abs(guide.loc)<25)approachScale(g,W,H,guide)
+}
 drawSwitches(g,W,H);if(mouseOn){g.strokeStyle='#f2f9ffbb';g.beginPath();g.arc(W/2+mouseX*W*.22,H*.46+mouseY*H*.18,8,0,Math.PI*2);g.stroke()}if(s.failed){g.fillStyle='#a93034';g.fillRect(W*.39,H*.11,W*.22,H*.04);g.fillStyle='#fff';g.textAlign='center';g.font='bold '+Math.max(10,W*.013)+'px monospace';g.fillText('ENGINE FAILURE',W/2,H*.139);g.textAlign='left'}}
 let prepared=null,storedMap=false
 function shortMap(on){
@@ -1053,7 +1168,13 @@ function checkFlight(a){
  if(!z.tiles.some(e=>e.zoom===16&&e.rawX===Math.floor(x)&&e.y===Math.floor(y)&&e.texture&&e.buffer))a.gaps++
  a.frames++
  const now=performance.now()
- if(a.lastFrame!=null)(a.intervals??=[]).push(now-a.lastFrame)
+ if(a.lastFrame!=null){
+ const delta=now-a.lastFrame
+ ;(a.intervals??=[]).push(delta)
+ const phase=s.ground?s.touchdown?'Rollout':'Takeoff':z.stop?'Cities':z.arrival?'Approach':'Climb'
+ const stats=(a.phases??={})[phase]??={frames:0,ms:0}
+ stats.frames++;stats.ms+=delta
+ }
  a.lastFrame=now
  const name=s.landed?'Stopped':z.name
  if(!a.seen.has(name)&&(!s.ground||s.landed)){
@@ -1086,6 +1207,7 @@ function checkFlight(a){
  if(a.finished){
  const sorted=(a.intervals||[]).sort((x,y)=>x-y)
  if(sorted.length)a.timing='Median '+sorted[Math.floor(sorted.length*.5)].toFixed(1)+' ms · P95 '+sorted[Math.floor(sorted.length*.95)].toFixed(1)+' ms · '+(100*sorted.filter(t=>t>1000/35).length/sorted.length).toFixed(1)+'% of frames slower than 35 FPS'
+ a.phasesText=Object.entries(a.phases||{}).map(([key,v])=>key+' '+(1000*v.frames/v.ms).toFixed(1)).join(' / ')
  $('checkTitle').textContent=s.landed?'Flight check complete':'Flight check interrupted'
  $('check').classList.toggle('finished',true)
  $('shots').hidden=false
@@ -1096,7 +1218,7 @@ function checkFlight(a){
  const dem=prepared.dem.filter(e=>e.error).length
  const airportsMissing=prepared.airports.filter(e=>e.status!=='ready').length
  $('check').hidden=false
- $('checkStats').textContent=[name,s.time.toFixed(1)+'s simulated',elapsed.toFixed(1)+'s elapsed',s.landed?s.landingGrade+' landing '+s.contact.rate+' ft/min':'',a.frames+' frames',a.finished?(a.frames>=elapsed*35?'Frame rate target met':'Below frame rate target'):'',webgl?.frameSource?.()?.id==='perspective'?'CPU 3D':prepared.atlas?.far?'WebGL · atlas ready':'WebGL · tiles',elapsed>0?(a.frames/elapsed).toFixed(1)+' FPS':'',a.timing,a.gaps+' frames without zoom 16 under plane',prepared.queue.filter(t=>t.e.texture).length+' tiles ('+a.sources+')',prepared.queue.filter(t=>t.e.texture&&(t.e.optional||t.e.detailSource===t.e.id)).length+' enhanced tiles',prepared.zones.reduce((n,z)=>n+(z.buildings||0),0)+' building records',prepared.zones.reduce((n,z)=>n+(z.roads||0),0)+' streets',prepared.miss+' missing tiles',requests.length+' new resources',(a.retries||0)+' capture retries',(a.blank||0)+' failed captures',...new Set(requests.map(r=>new URL(r.name).hostname+(new URL(r.name).origin===location.origin?new URL(r.name).pathname:"")+" ("+r.initiatorType+")")),'Unavailable sets · '+dem+' elevation / '+airportsMissing+' airport / '+(prepared.featureMiss-dem-airportsMissing)+' building'].filter(Boolean).join(' · ')
+ $('checkStats').textContent=[name,s.time.toFixed(1)+'s simulated',elapsed.toFixed(1)+'s elapsed',s.landed?s.landingGrade+' landing '+s.contact.rate+' ft/min':'',a.frames+' frames',a.finished?(a.frames>=elapsed*35?'Frame rate target met':'Below frame rate target'):'',webgl?.frameSource?.()?.id==='perspective'?'CPU 3D':prepared.atlas?.far?'WebGL · atlas ready':'WebGL · tiles',elapsed>0?(a.frames/elapsed).toFixed(1)+' FPS':'',a.timing,a.phasesText,a.gaps+' frames without zoom 16 under plane',prepared.queue.filter(t=>t.e.texture).length+' tiles ('+a.sources+')',prepared.queue.filter(t=>t.e.texture&&(t.e.optional||t.e.detailSource===t.e.id)).length+' enhanced tiles',prepared.zones.reduce((n,z)=>n+(z.buildings||0),0)+' building records',prepared.zones.reduce((n,z)=>n+(z.roads||0),0)+' streets',prepared.miss+' missing tiles',requests.length+' new resources',(a.retries||0)+' capture retries',(a.blank||0)+' failed captures',...new Set(requests.map(r=>new URL(r.name).hostname+(new URL(r.name).origin===location.origin?new URL(r.name).pathname:"")+" ("+r.initiatorType+")")),'Unavailable sets · '+dem+' elevation / '+airportsMissing+' airport / '+(prepared.featureMiss-dem-airportsMissing)+' building'].filter(Boolean).join(' · ')
 }
 function frame(now){let dt=clamp((now-last)/1000,0,.5);last=now;if(page==='flight'){
  const state=routeStatus()
@@ -1132,7 +1254,7 @@ function frame(now){let dt=clamp((now-last)/1000,0,.5);last=now;if(page==='fligh
  frameCount=0;frameStart=now
  }
  }else{frameCount=0;frameStart=0}
- if(now-ui>130){dashboard();ui=now}}if(gain&&audioCtx){gain.gain.setTargetAtTime(soundOn&&s.engine&&page==='flight'&&!s.paused?.035+s.throttle*.06:0,audioCtx.currentTime,.08);osc.frequency.setTargetAtTime(32+s.throttle*70,audioCtx.currentTime,.1)}requestAnimationFrame(frame)}
+ if(now-ui>130){dashboard();ui=now}}flightAudio?.update();requestAnimationFrame(frame)}
 function parisFlight(){
  mission=null
  setup({dep:'CDG',arr:'LHR',aircraft:config?.aircraft||'trainer',weather:'clear',start:'air',scenic:true})
