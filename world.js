@@ -6,6 +6,7 @@ attribute vec3 pos;
 attribute vec3 norm;
 attribute vec3 rgb;
 attribute float mat;
+uniform vec3 origin,modelX,modelY,modelZ;
 uniform vec3 eye;
 uniform vec3 right;
 uniform vec3 up;
@@ -18,12 +19,19 @@ varying vec3 color;
 varying float material;
 varying float depth;
 void main(){
- vec3 d=pos-eye;d.y-=dot(d.xz,d.xz)/41804462.;
+ vec3 vertex=pos;
+ vec3 normalV=norm;
+ if(mat>10.5){
+ mat3 basis=mat3(modelX,modelY,modelZ);
+ vertex=origin+basis*pos;
+ normalV=basis*norm;
+ }
+ vec3 d=vertex-eye;d.y-=dot(d.xz,d.xz)/41804462.;
  float z=dot(d,forward);
  float x=dot(d,right);
  float y=dot(d,up);
  gl_Position=vec4(x*focal/aspect,y*focal,z*1.00002-4.0,z);
- vpos=pos;vn=norm;color=rgb;material=mat;depth=z;
+ vpos=vertex;vn=normalV;color=rgb;material=mat;depth=z;
  gl_PointSize=clamp(4300.0/max(z,50.0),4.0,22.0);
 }`;
 const frag=`
@@ -57,6 +65,31 @@ float h(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
 float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y);}
 void main(){
  if(sceneryFade<1.&&h(floor(gl_FragCoord.xy))>=sceneryFade)discard;
+ if(material>10.5){
+ vec3 N=normalize(vn),V=normalize(eye-vpos);
+ if(dot(N,V)<0.)N=-N;
+ vec3 refl=reflect(-V,N);
+ float view=clamp(dot(N,V),0.,1.);
+ float rim=pow(1.-view,4.);
+ float diffuse=clamp(dot(N,sun),0.,1.);
+ float height=smoothstep(-.1,.25,refl.y);
+ vec3 env=mix(vec3(.18,.22,.21),mix(vec3(.81,.875,.92),vec3(.19,.4,.68),clamp(refl.y,0.,1.)),height);
+ vec3 skyLight=mix(vec3(.29,.34,.39),vec3(.69,.77,.88),.5+.5*N.y);
+ float shine=clamp(dot(normalize(V+sun),N),0.,1.);
+ vec3 c=color*(skyLight*.82+vec3(.61,.55,.47)*diffuse);
+ float spec=.36*pow(shine,92.)+.061*pow(shine,9.);
+ if(material>14.5)c=color*1.3;
+ else{
+ if(material>13.5){spec*=.045;c=color*(.5+diffuse*.49);}
+ else if(material>12.5){c=mix(c,env,.58);spec=pow(shine,165.)*.92;}
+ else if(material>11.5){c=mix(color,env,.21+rim*.73);c+=vec3(.09,.13,.15)*height;spec=pow(shine,220.);}
+ else c=mix(c,env,.034+.33*rim);
+ c+=spec*vec3(1.,.94,.85);
+ c*=mix(vec3(1.),vec3(.23,.31,.43),night);
+ }
+ gl_FragColor=vec4(mix(c,fog,1.-exp(-max(depth,0.)/visibility)),1.);
+ return;
+ }
  if(material>9.5){
  vec3 ray=normalize(eye-vpos);
  float ripples=n(vpos.xz*vec2(.08,.37));
@@ -200,48 +233,269 @@ class Mesh{
 }
 const random=(a,b)=>{let n=sin(a*12.9898+b*78.233)*43758.5453;return n-Math.floor(n)};
 const C={grass:[.32,.40,.22],asphalt:[.21,.23,.24],concrete:[.52,.54,.53],white:[.88,.88,.82],yellow:[.96,.74,.20],red:[.95,.10,.07],terminal:[.58,.64,.67],roof:[.72,.76,.76],blue:[.15,.28,.43],black:[.09,.12,.15]};
-const fleet={"b737": [129, 118, 6.2, "airliner"], "b747": [232, 211, 10.6, "jumbo"], "a320": [123, 112, 6.5, "airliner"], "cj4": [53, 51, 2.9, "private"], "g650": [100, 100, 4.5, "private"], "f16": [49, 33, 2.7, "fighter"], "f18": [56, 40, 3.1, "fighter"], "c130": [98, 133, 6.6, "cargo"]};
-function planeGeometry(mesh,type){
- const [len,span,body,kind]=fleet[type]||({jet:[103,91,6,'airliner'],twin:[72,76,4,'private'],trainer:[28,36,2.2,'trainer']})[type],ht=body*1.04,fighter=kind==='fighter',cargo=kind==='cargo',biz=kind==='private',jumbo=kind==='jumbo',paint=fighter||cargo?[.35,.41,.46]:[.82,.86,.88],accent=fighter||cargo?[.23,.29,.33]:biz?[.12,.23,.37]:jumbo?[.72,.19,.12]:[.09,.39,.58];
- if(jumbo)mesh.ellipsoid(0,ht*.68,len*.24,body*.84,ht*.62,len*.19,paint,2,24,10);
- mesh.ellipsoid(0,0,0,body,ht,len*.51,paint,2,24,12);
- mesh.ellipsoid(0,ht*(jumbo?1.12:.75),len*.27,body*.84,ht*.38,len*.10,[.09,.18,.25],2,20,8);
- for(let side of [-1,1]){
- const root=[side*body,0,len*.13],tr=[side*span*.5,1.2,len*(fighter?-.17:cargo?.08:-.04)],te=[side*span*.5,1.2,len*(fighter?-.28:cargo?-.04:-.12)],re=[side*body,0,-len*.18];
- const lower=p=>[p[0],p[1]-.35,p[2]]
- mesh.quad(root,lower(root),lower(tr),tr,paint,2)
- mesh.quad(tr,lower(tr),lower(te),te,accent,2)
- mesh.quad(te,lower(te),lower(re),re,accent,2)
- mesh.ellipsoid(side*span*.495,1.25,(tr[2]+te[2])*.5,body*.085,body*.085,body*.22,side<0?[1,.04,.02]:[.04,.94,.5],2,8,5)
- const stripe=[.05,.36,.64]
- if(!fighter&&!cargo)for(let j=-8;j<8;j++){
- let at=(i,y)=>[side*body*Math.sqrt(Math.max(0,1-(i*.05/.51)**2-y*y))*1.02,ht*y,len*i*.05]
- mesh.quad(at(j,-.16),at(j+1,-.16),at(j+1,-.27),at(j,-.27),stripe,2)
+const fleet={
+ trainer:[27.2,36.1,1.85,'trainer'],twin:[28.2,44.5,1.96,'twin'],jet:[103,91,5.5,'airliner'],
+ b737:[129.5,117.5,6.18,'airliner'],b747:[231.8,211.4,10.65,'jumbo'],a320:[123.3,111.9,6.48,'airliner'],
+ cj4:[53.3,50.8,2.85,'private'],g650:[99.8,99.6,4.3,'private'],f16:[49.3,32.8,2.74,'fighter'],f18:[56,40.4,3.12,'fighter'],c130:[97.8,132.6,6.5,'cargo']
+}
+const enamel=[.93,.955,.965],alloy=[.59,.65,.69],carbon=[.065,.078,.092],chrome=[.78,.82,.83],pane=[.044,.106,.15]
+function planeGeometry(m,type,state={}){
+ const [L,S,r,kind]=fleet[type],trainer=type==='trainer',twin=type==='twin',prop=trainer||twin,heavy=kind==='jumbo',mil=kind==='fighter',cargo=kind==='cargo',biz=kind==='private',hornet=type==='f18'
+ const paint=mil?[.46,.52,.57]:cargo?[.36,.41,.4]:enamel
+ const navy=mil||cargo?[.235,.275,.29]:type==='a320'?[.025,.235,.245]:biz?[.105,.12,.176]:[.025,.105,.22]
+ const trim=mil||cargo?[.66,.7,.7]:trainer?[.88,.135,.064]:biz?[.84,.61,.32]:heavy?[.975,.47,.075]:type==='a320'?[.5,.84,.27]:[.04,.71,.79]
+ const tau=Math.PI*2,rotors=[],unit=v=>{let l=Math.hypot(...v)||1;return v.map(x=>x/l)}
+ const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]]
+ function strip(points,normals,shade,mat){
+ for(let i=0;i<points.length-1;i++)for(let j=0;j<points[i].length-1;j++){
+ const [col,k]=shade?shade(i,j):[paint,mat]
+ for(const [a,b] of [[i,j],[i+1,j],[i+1,j+1],[i,j],[i+1,j+1],[i,j+1]])m.v.push(...points[a][b],...normals[a][b],...col,k)
  }
- mesh.quad(root,tr,te,re,paint,2,[0,1,0]);mesh.quad([root[0],-.35,root[2]],[re[0],-.35,re[2]], [te[0],.85,te[2]],[tr[0],.85,tr[2]],[.42,.48,.50],2,[0,-1,0]);mesh.quad(root,re,[re[0],-.35,re[2]],[root[0],-.35,root[2]],[.55,.59,.61],2);
- mesh.quad([side*body,ht*.35,-len*.35],[side*span*.25,ht*.50,-len*.42],[side*span*.25,ht*.50,-len*.47],[side*body,ht*.35,-len*.48],[.70,.75,.78],2,[0,1,0]);
- if(kind!=='trainer'){
- const mounts=jumbo||cargo?[.19,.345]:fighter?(type==='f16'?(side===1?[0]:[]):[.058]):biz?[.105]:[.24]
+ }
+ function loft(cx,cy,cz,rows,count,color,mat=11,shader=null){
+ const points=[],normals=[]
+ for(let i=0;i<rows.length;i++){
+ const [z,w,h,y=0]=rows[i],back=rows[Math.max(i-1,0)],front=rows[Math.min(i+1,rows.length-1)]
+ const p=[],n=[]
+ for(let j=0;j<=count;j++){
+ const a=tau*j/count,x=cos(a),v=sin(a)
+ p.push([cx+w*x,cy+y+v*h,cz+z])
+ const dx=(front[1]-back[1])*x,dy=(front[2]-back[2])*v+(front[3]||0)-(back[3]||0)
+ n.push(unit(cross([-w*v,h*x,0],[dx,dy,front[0]-back[0]])))
+ }
+ points.push(p);normals.push(n)
+ }
+ strip(points,normals,shader||(()=>[color,mat]),mat)
+ }
+ function tube(a,b,width,col=alloy,mat=13,count=8,end=width){
+ const axis=unit(b.map((v,j)=>v-a[j])),u=unit(cross(axis,Math.abs(axis[1])>.95?[1,0,0]:[0,1,0])),v=cross(axis,u)
+ let p=[[],[]],n=[[],[]]
+ for(let j=0;j<=count;j++){
+ let d=u.map((t,k)=>t*cos(j*tau/count)+v[k]*sin(j*tau/count))
+ for(let i=0;i<2;i++){p[i].push(d.map((t,k)=>(i?b:a)[k]+t*(i?end:width)));n[i].push(d)}
+ }
+ strip(p,n,()=>[col,mat])
+ }
+ const profile=prop?[
+ [-.5,.06,.09,.17],[-.465,.19,.24,.19],[-.37,.29,.32,.19],[-.19,.55,.52,.14],[0,.82,.78,.12],[.095,.96,1.07,.14],[.18,1,1.16,.15],[.285,.98,1.13,.14],[.35,.93,.87,.02],[.385,.86,.68,-.08],[.445,.76,.59,-.09],[.47,.62,.5,-.09],[.477,.28,.26,-.1],[.479,.01,.01,-.1]
+ ]:mil?[
+ [-.49,.6,.57,0],[-.4,.88,.8,0],[-.22,1.03,.91,0],[.02,1.12,.93,0],[.2,.91,.82,0],[.31,.75,.72,-.03],[.39,.6,.54,-.06],[.46,.31,.28,-.1],[.5,.01,.01,-.12]
+ ]:cargo?[
+ [-.5,.07,.11,.69],[-.46,.27,.28,.59],[-.34,.79,.63,.31],[-.23,.98,.93,.06],[-.18,1,1,0],[.23,1,1,0],[.34,.96,.96,.03],[.405,.82,.85,.01],[.46,.61,.55,-.15],[.49,.34,.32,-.18],[.5,.02,.02,-.18]
+ ]:[
+ [-.5,.075,.078,.38],[-.485,.14,.166,.34],[-.45,.33,.36,.29],[-.4,.62,.641,.18],[-.355,.82,.82,.09],[-.305,.957,.95,.02],[-.255,1,1,0],[-.12,1,1,0],[0,1,1,0],[.115,1,1,0],[.22,1,1,0],[.315,1,1,0],[.35,.99,.99,0],[.38,.956,.957,.005],[.407,.895,.89,-.01],[.43,.815,.775,-.065],[.45,.716,.63,-.145],[.47,.567,.479,-.19],[.485,.409,.344,-.198],[.495,.249,.21,-.196],[.499,.13,.116,-.19],[.5,.012,.012,-.19]
+ ]
+ const rows=profile.map(([z,w,h,y])=>[L*z,r*w,r*h,r*y])
+ loft(0,0,0,rows,48,paint,11,(i,j)=>{
+ const a=sin(tau*(j+.5)/48),z=profile[i][0]
+ return [mil&&z>=.31?[.32,.355,.38]:!mil&&!cargo&&a<-.45?navy:paint,11]
+ })
+ function section(z){
+ const i=Math.max(1,profile.findIndex(v=>v[0]>=z)),a=profile[i-1],b=profile[i],f=clamp((z-a[0])/(b[0]-a[0]),0,1)
+ return a.map((v,k)=>v+(b[k]-v)*f)
+ }
+ function skin(side,z,h,delta=.009){
+ const [t,w,v,y]=section(z)
+ return [side*r*(w*Math.sqrt(Math.max(.001,1-((h-y)/v)**2))+delta),h*r,z*L]
+ }
+ function band(side,start,end,base,height,col){
+ for(let i=0;i<80;i++){
+ const a=start+(end-start)*i/80,b=a+(end-start)/80
+ const at=(z,f)=>skin(side,z,base(z)+height*f)
+ m.quad(at(a,0),at(b,0),at(b,1),at(a,1),col,11)
+ }
+ }
+ function windowAt(side,z,y,w,h,frame=true){
+ for(const rim of frame?[1,0]:[0]){
+ let c=skin(side,z,y,rim?.013:.022)
+ const f=rim?1.17:1
+ const at=a=>skin(side,z+w*f*Math.sign(cos(a))*Math.abs(cos(a))**.61,y+h*f*Math.sign(sin(a))*Math.abs(sin(a))**.61,rim?.013:.022)
+ for(let j=0;j<12;j++)m.tri(c,at(tau*j/12),at(tau*(j+1)/12),rim?alloy:pane,rim?13:12)
+ }
+ }
+ if(heavy){
+ const deck=[[.048,.06,.045,.95],[.085,.55,.22,.916],[.132,.75,.354,.881],[.174,.833,.422,.855],[.236,.85,.435,.85],[.345,.847,.43,.85],[.389,.785,.404,.83],[.416,.7,.36,.795],[.44,.55,.31,.67],[.459,.35,.235,.528],[.47,.015,.03,.36]]
+ loft(0,0,0,deck.map(([z,w,h,y])=>[z*L,w*r,h*r,y*r]),40,paint)
+ }
+ if(mil){
+ loft(0,r*.74,L*.204,[[-.144,.01,.01],[-.113,.45,.4],[-.06,.61,.72],[.016,.634,.81],[.072,.57,.715],[.112,.427,.52],[.146,.02,.02]].map(([z,w,h])=>[L*z,w*r,h*r]),32,[.15,.208,.22],12)
+ }
+ const wheels=prop?1.99:cargo?1.53:mil?2.01:biz?2.1:heavy?2.05:2.04
+ function engine(x,y,z,radius,length,isProp){
+ const t=radius
+ const rows=[[-.52,.5],[-.42,.65],[-.26,.705],[-.24,.846],[-.08,.933],[.1,1],[.29,1.01],[.43,.99],[.483,.954],[.5,.897],[.49,.832],[.445,.81],[.27,.804]]
+ loft(x,y,z,rows.map(([u,w])=>[length*u,t*w,t*w]),32,paint,11,(i)=>[i<3?carbon:i>=8&&i<=10?chrome:i>10?[.155,.17,.185]:isProp||mil||cargo?paint:navy,i<3||i>=8?13:11])
+ for(const dir of [-1,1]){
+ let depth=z+(dir<0?-.521:.275)*length,rr=t*(dir<0?.5:.804)
+ tube([x,y,depth],[x,y,depth-.008*dir*length],rr,carbon,14,26,.001)
+ for(let j=0;j<22;j++){
+ const at=(a,f)=>[x+rr*f*cos(a*tau),y+rr*f*sin(a*tau),depth+dir*.012*length]
+ const a=j/22
+ m.quad(at(a,.17),at(a+.028,.17),at(a+.10,.98),at(a+.071,.98),[.26,.295,.33],13)
+ }
+ tube([x,y,depth],[x,y,depth+dir*length*.15],rr*.32,dir>0?alloy:carbon,13,18,.006)
+ }
+ if(isProp)rotors.push([x,y,z+length*.54,cargo?6.65:3.08,cargo?4:3])
+ }
+ if(trainer){
+ rotors.push([0,-.1*r,.5*L,3.1,2])
+ loft(0,-.1*r,0,[[.468*L,.85,.85],[.484*L,.76,.76],[.498*L,.57,.57],[.52*L,.06,.06]],24,chrome,13)
+ }
+ for(let side of [-1,1]){
+ if(!mil&&!cargo){
+ const curve=z=>prop?-.24+.48*Math.max(0,-z-.025):-.38+.62*Math.max(0,-z-.13)
+ band(side,prop?-.395:-.417,prop?.442:.435,curve,prop?.116:.043,trim)
+ band(side,prop?-.42:-.404,prop?.426:.43,z=>curve(z)+(prop?.15:.067),prop?.047:.023,navy)
+ }
+ if(prop){
+ function glazing(point){
+ for(let i=0;i<10;i++)for(let j=0;j<10;j++){
+ let u=i/10,v=j/10
+ m.quad(point(u,v),point(u+.1,v),point(u+.1,v+.1),point(u,v+.1),pane,12)
+ }
+ }
+ const window=(z1,z2,z3,z4)=>glazing((u,v)=>skin(side,(z1+(z2-z1)*u)*(1-v)+(z4+(z3-z4)*u)*v,.19+.78*v,.021))
+ window(.046,.155,.156,.098);window(.168,.279,.276,.17)
+ glazing((u,v)=>{
+ const z=.293+u*(.088-.075*v),[t,w,h,y]=section(z),theta=.09+v*.72+u*(1.44-v*.72)
+ return [side*r*(w+.024)*cos(theta),r*(y+(h+.024)*sin(theta)),L*z]
+ })
+ for(const z of [.162,.286])tube(skin(side,z,-.52,.025),skin(side,z,.9,.02),.022,alloy)
+ }else if(!mil){
+ if(!cargo){
+ const count=heavy?63:biz?(type==='g650'?8:5):type==='a320'?37:33
+ const doors=heavy?[-.319,-.157,.002,.17,.329]:biz?[.245]:[-.321,.035,.332]
+ for(let j=0;j<count;j++){
+ const z=biz?-.156+.353*j/(count-1):-.31+.635*j/(count-1)
+ if(doors.some(d=>Math.abs(d-z)<(biz?.036:.014)))continue
+ windowAt(side,z,.176,biz?.0135:.48/L,biz?.145:.697/r)
+ }
+ for(const z of doors){
+ const edge=(a,b)=>skin(side,z+a*1.22/L,b,.023)
+ for(let j=0;j<12;j++){
+ const a=j/12-.39,b=(j+1)/12-.39
+ for(let k of [-1,1])tube(edge(k,a),edge(k,b),r*.005,alloy)
+ }
+ for(let j of [-.39,.61])tube(edge(-1,j),edge(1,j),.034,alloy)
+ windowAt(side,z,.24,.32/L,.064)
+ }
+ if(heavy)for(let j=0;j<21;j++)m.ellipsoid(side*r*.819,r*.96,L*(.186+j*.0084),.165,.66,.46,pane,12,8,5)
+ }
+ const A=heavy?[[.365,.962,.8],[.404,.94,.73],[.432,.864,.49],[.442,.833,.026]]:[[.359,.35,.929],[.397,.355,.842],[.428,.323,.68],[.45,.308,.02]]
+ const B=heavy?[[.37,1.13,.667],[.403,1.116,.56],[.42,1.065,.39],[.43,1.044,.025]]:[[.363,.586,.818],[.387,.589,.742],[.405,.585,.58],[.422,.59,.02]]
+ const P=([z,y,x])=>[side*x*r,y*r,L*z]
+ for(let j=1;j<A.length;j++){
+ m.quad(P(A[j-1]),P(A[j]),P(B[j]),P(B[j-1]),pane,12)
+ tube(P(A[j]),P(B[j]),r*.015,paint)
+ }
+ }
+ const high=trainer?.99:cargo?.76:twin?-.43:mil?.05:-.5
+ const plan=trainer?[[0,.24,.018],[.62,.231,.023],[.953,.202,.056],[.995,.191,.087],[1,.168,.119]]:
+ twin?[[0,.227,-.051],[.55,.164,-.039],[1,.092,.024]]:
+ cargo?[[0,.158,-.044],[.34,.158,-.044],[1,.113,-.019]]:
+ mil?[[0,.265,-.259],[.35,.113,-.243],[1,-.121,-.235]]:
+ biz?[[0,.142,-.175],[.37,.025,-.203],[1,-.178,-.246]]:
+ heavy?[[0,.169,-.152],[.31,.066,-.15],[.59,-.027,-.174],[1,-.187,-.24]]:
+ type==='a320'?[[0,.153,-.153],[.38,.071,-.148],[1,-.075,-.14]]:
+ [[0,.157,-.164],[.34,.077,-.15],[1,-.101,-.164]]
+ const dihedral=(trainer?.023:cargo?.028:mil?-.023:.098)*S*.5
+ function wingPos(u,v,t,planform=plan,tail=false){
+ const e=planform.findIndex(row=>row[0]>=u),b=planform[Math.max(1,e)],a=planform[Math.max(1,e)-1],p=(u-a[0])/(b[0]-a[0])
+ const lead=a[1]+(b[1]-a[1])*p,back=a[2]+(b[2]-a[2])*p,chord=(lead-back)*L
+ const bend=tail?0:Math.max(0,u-.62)**2*S*(state.ground?.012:.063)
+ const flex=tail?0:u>.15&&u<=.679&&!mil?(state.flaps||0)*.205:0
+ const dy=chord*(.018*sin(v*Math.PI)+t*(.055*(1-u*.38))*Math.sqrt(Math.max(0,1-(2*v-1)**2))*(1.29-.75*v))
+ const dz=Math.max(v-.714,0)*chord
+ const y=tail?(biz?2.35:trainer?.28:cargo?.91:mil?.025:.31)*r+(mil?-.04:.033)*u*S:r*high+u*dihedral+bend
+ return [side*u*S*(tail?(mil?.287:trainer?.159:.213):.5),y+dy-dz*sin(flex),lead*L-chord*v+dz*(1-cos(flex))]
+ }
+ for(const tail of [false,true]){
+ const form=tail?mil?[[0,-.223,-.452],[1,-.351,-.484]]:trainer?[[0,-.321,-.49],[1,-.361,-.476]]:[[0,-.27,-.487],[1,-.421,-.483]]:plan
+ const U=Array.from(new Set([0,.15,.151,.29,.43,.55,.678,.68,.773,.776,.91,.97,1,...form.map(v=>v[0])])).sort((a,b)=>a-b)
+ const V=[0,.025,.056,.115,.119,.223,.387,.55,.64,.71,.714,.821,.965,1]
+ const pt=(u,v,t)=>wingPos(u,v,t,form,tail)
+ for(let i=1;i<U.length;i++)for(let j=1;j<V.length;j++){
+ const a=U[i-1],b=U[i],d=V[j-1],e=V[j]
+ let seam=j===4||j===10||(!tail&&j>=8&&(b-a<.004))
+ for(let t of [-1,1]){
+ let col=seam?[.22,.26,.3]:j<=2?alloy:mil||cargo?paint:prop||biz?enamel:t<0?[.58,.63,.68]:j>=8?[.77,.799,.818]:[.829,.847,.866]
+ m.quad(pt(a,d,t),pt(b,d,t),pt(b,e,t),pt(a,e,t),col,j<=2?13:11)
+ }
+ if(b===1)m.quad(pt(1,d,1),pt(1,e,1),pt(1,e,-1),pt(1,d,-1),navy,11)
+ }
+ }
+ if(trainer){
+ tube([side*1.55,-1.31,L*.172],wingPos(.575,.24,0),.085,enamel,11)
+ tube([side*1.68,-1.2,L*.164],wingPos(.575,.36,0),.035,chrome)
+ }
+ if(!prop&&!cargo&&!mil)for(const u of [.238,.415,.595,.73]){
+ const p=wingPos(u,.805,-1)
+ loft(p[0],p[1]-.057*r,p[2],[[-.057*L,.01,.01],[-.022*L,.068*r,.086*r],[.016*L,.082*r,.11*r],[.057*L,.004,.004]],12,alloy)
+ }
+ const tip=wingPos(1,.3,0)
+ if(['b737','b747','a320','g650','cj4','twin'].includes(type)){
+ const wingtip=(v,t)=>{let p=wingPos(1,v,0);return [p[0]+side*t*S*.014,p[1]+t*S*(heavy?.027:.06),p[2]-L*t*(.041-.032*v)]}
+ for(let [a,b,col] of [[0,.62,navy],[.62,.73,trim],[.73,1,navy]])m.quad(wingtip(0,a),wingtip(1,a),wingtip(1,b),wingtip(0,b),col,11)
+ }
+ m.ellipsoid(...tip,r*.041,r*.044,r*.086,side<0?[1,.012,.01]:[.02,.96,.46],15,10,5)
+ if(hornet||side>0){
+ const finTop=trainer?2.97:cargo?3.58:mil?hornet?3.04:4.15:heavy?3.9:biz?2.49:3.76
+ const fin=(u,v,s)=>{
+ const tail=[-.267,-.42,-.498,-.489]
+ const lead=tail[0]+(tail[1]-tail[0])*v,back=tail[2]+(tail[3]-tail[2])*v
+ return [(hornet?side*r*(.85+.84*v):0)+s*r*(.123-.082*v)*(.06+sin(Math.PI*u)),r*(.21+(finTop-.21)*v),L*(lead+(back-lead)*u)]
+ }
+ const U=[0,.115,.25,.45,.666,.69,.88,1],V=[0,.18,.34,.45,.54,.63,.715,.8,.885,.94,1]
+ for(let s of [-1,1])for(let i=1;i<U.length;i++)for(let j=1;j<V.length;j++){
+ let a=U[i-1],b=U[i],c=V[j-1],d=V[j]
+ const col=i===5?[.16,.23,.29]:mil||cargo?j===9?navy:paint:j===9?trim:navy
+ m.quad(fin(a,c,s),fin(b,c,s),fin(b,d,s),fin(a,d,s),col,11)
+ }
+ for(let s of [-1,1]){
+ const logo=(u,v)=>fin(u,v,s*1.21)
+ m.tri(logo(.10,.49),logo(.859,.714),logo(.412,.51),enamel,11)
+ m.tri(logo(.19,.41),logo(.819,.641),logo(.53,.39),trim,11)
+ }
+ }
+ const mounts=trainer?[]:twin?[.145]:cargo?[.152,.322]:heavy?[.207,.353]:mil?hornet?[.058]:side===1?[0]:[]:biz?[.102]:[.197]
  for(const mount of mounts){
- const x=side*span*mount,y=body*(fighter?-.12:biz?.12:-.64),z=len*(fighter?-.345:biz?-.25:cargo?.08:.035),r=body*(fighter?.64:jumbo?.48:.6)
- mesh.ellipsoid(x,y,z,r,r,len*.13,paint,2,18,8)
- for(const d of [-1,1])mesh.ellipsoid(x,y,z+d*len*.115,r*.81,r*.81,len*.018,[.05,.08,.1],2,14,6)
- if(cargo)mesh.quad([x-r*1.9,y,z+len*.14],[x+r*1.9,y,z+len*.14],[x+r*1.9,y+.55,z+len*.14],[x-r*1.9,y+.55,z+len*.14],accent,2,[0,0,1])
+ const x=side*mount*S,wing=wingPos(mount*2,.12,-1)
+ const t=mil?r*.72:twin?.987:cargo?2.27:heavy?4.45:biz?r*.61:r*(type==='a320'?.725:.634)
+ const len=mil?L*.269:cargo?L*.214:twin?L*.315:heavy?L*.086:biz?L*.173:L*.159
+ const y=mil?-.105*r:biz?.24*r:cargo||twin?wing[1]-t*.38:wing[1]-t*1.04
+ const z=mil?-.339*L:biz?-.247*L:wing[2]+len*(cargo?.18:.085)
+ if(!mil){
+ const h=biz?[side*r*.5,0,-.227*L]:wing
+ const root=[x,y,z]
+ for(const d of [-1,1])m.quad([root[0]+t*.146*d,y,z+len*.21],[h[0]+t*.09*d,h[1],h[2]],[h[0]+t*.09*d,h[1],h[2]-len*.75],[root[0]+t*.146*d,y,z-len*.32],alloy,11)
  }
- if(!fighter&&!cargo)for(let i=-6;i<=6;i++){let u=i*.05;mesh.ellipsoid(side*body*Math.sqrt(1-4*u*u)*.98,ht*.16,len*u,.15,body*.085,body*.11,[.07,.15,.22],2,8,4)}
- }
- if(side===1||type==='f18'){
- let x=type==='f18'?side*body*.85:0,t=type==='f18'?x*1.8:x
- mesh.quad([x,ht*.5,-len*.23],[t,ht*2.6,-len*.40],[t,ht*2.6,-len*.47],[x,0,-len*.49],accent,2,[1,0,0])
+ engine(x,y,z,t,len,twin||cargo)
  }
  }
- if(kind==='trainer'){
- for(let side of [-1,1]){
- mesh.quad([side*1.55,-1,1],[side*10,0.68,1],[side*10,.68,.6],[side*1.55,-1,.6],accent,2)
- mesh.ellipsoid(side*1.98,.78,2,.26,.67,2.55,[.04,.16,.24],2,16,8)
+ if(mil){
+ const a=hornet?[-1,1]:[0]
+ for(let k of a){
+ const x=k*r*1.11
+ loft(x,-.58*r,.047*L,[[-.14*L,r*.5,r*.4],[.055*L,r*.79,r*.556],[.133*L,r*.72,r*.49],[.138*L,r*.01,r*.01]],26,paint,11,i=>i===2?[carbon,14]:[paint,11])
  }
- mesh.ellipsoid(0,0,len*.53,body*.7,body*.7,1.2,[.22,.27,.31],2);mesh.quad([-span*.13,0,len*.56],[span*.13,0,len*.56],[span*.13,.31,len*.56],[-span*.13,.31,len*.56],[.19,.21,.22],2,[0,0,1])}
- return {len,body,span};
+ }
+ const tire=trainer?.77:twin?.72:mil?1.1:biz?r*.322:heavy?2.06:r*.253
+ if(state.gear||trainer)for(let side of [-1,0,1]){
+ const x=side*S*(trainer?.101:heavy?.069:cargo?.049:.087),z=(side?trainer?.031:-.068:prop?.387:.346)*L
+ const T=side?tire:tire*.779,y=-r*wheels+T
+ tube([x*(prop?.31:.75),-r*.52,z],[x,y,z],T*.144,chrome)
+ tube([x*(prop?.31:.75),-r*.52,z],[x*.89,y+T*.5,z+T*.62],T*.086,alloy)
+ for(const k of side&&(heavy||cargo)?[-1.07,1.07]:[0])for(let d of prop?[0]:[-1,1]){
+ const X=x+d*T*.351,Z=z+k*T
+ for(const [a,b,r1,r2] of [[-.32,-.252,.81,1],[-.252,.252,1,1],[.252,.32,1,.81]])tube([X+a*T,y,Z],[X+b*T,y,Z],T*r1,carbon,14,20,T*r2)
+ for(const j of [-1,1]){
+ tube([X+j*T*.32,y,Z],[X+j*T*.328,y,Z],T*.824,carbon,14,20,.005)
+ tube([X+j*T*.33,y,Z],[X+j*T*.36,y,Z],T*.544,chrome,13,20,.008)
+ tube([X+j*T*.36,y,Z],[X+j*T*.41,y,Z],T*.243,alloy,13,14,.001)
+ }
+ }
+ }
+ return {len:L,body:r,span:S,rotors,offset:r*wheels-5+(state.ground?1.5:0)}
 }
 function airportMesh(mesh,lights,ax,az,bearing,seed){
  const A=bearing*R,s=sin(A),c=cos(A),p=(a,b,y=1)=>[ax+a*s+b*c,y,az+a*c-b*s];
@@ -428,7 +682,7 @@ function create(canvas){
  const program=(v,f)=>{let p=gl.createProgram();gl.attachShader(p,compile(gl.VERTEX_SHADER,v));gl.attachShader(p,compile(gl.FRAGMENT_SHADER,f));gl.linkProgram(p);if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(p));return p};
  const world=program(vert,frag),sky=program(skyvert,skyfrag),imagery=program(imageVert,imageFrag);
  const aniso=gl.getExtension('EXT_texture_filter_anisotropic')||gl.getExtension('WEBKIT_EXT_texture_filter_anisotropic'),filterLevel=aniso?Math.min(8,gl.getParameter(aniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT)):1;
- const buffers={city:gl.createBuffer(),cars:gl.createBuffer(),levers:gl.createBuffer(),cabin:gl.createBuffer(),terrain:gl.createBuffer(),airport:gl.createBuffer(),lights:gl.createBuffer(),plane:gl.createBuffer(),sky:gl.createBuffer()};
+ const buffers={rotors:gl.createBuffer(),city:gl.createBuffer(),cars:gl.createBuffer(),levers:gl.createBuffer(),cabin:gl.createBuffer(),terrain:gl.createBuffer(),airport:gl.createBuffer(),lights:gl.createBuffer(),plane:gl.createBuffer(),sky:gl.createBuffer()};
  let counts={},terrainKey='',routeKey='',airplane={},airportCenter=null,tileCache=new Map(),tileQueue=[],activeLoads=0,tileGeneration=0,imageryRoute='',lastTileSet=[],lastImageryKey='',imageryStatus='',demVersion=0;
  gl.bindBuffer(gl.ARRAY_BUFFER,buffers.sky);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);
  const uniforms={};function u(prog,name){let k=(prog===world?'w':prog===sky?'s':'i')+name;return uniforms[k]??(uniforms[k]=gl.getUniformLocation(prog,name))}
@@ -545,24 +799,32 @@ function buildAirports(route,terrain,s,ends){let key=ends.join(',')+':'+route.a[
  }
  upload('airport',m);upload('lights',l)
  }
- function buildPlane(s,type){if(airplane.type!==type||airplane.gear!==s.gear||airplane.flaps!==s.flaps){
- let m=new Mesh();airplane={type,flaps:s.flaps,gear:s.gear,mesh:m,...planeGeometry(m,type)}
- const {body:r,len,span}=airplane
- if(s.gear)for(let side of [-1,0,1]){
- let x=side*span*.105,z=len*(side?-.075:.30),y=-r*1.63
- m.box(x-r*.045,y,z-r*.045,r*.09,-y,r*.09,[.55,.58,.6],2)
- m.ellipsoid(x,y,z,r*.13,r*.24,r*.24,[.042,.046,.055],2,12,6)
+ function buildPlane(s,type){
+ const key=[type,s.gear,s.flaps,s.ground].join(':')
+ if(key!==airplane.key){
+ const m=new Mesh()
+ airplane={key,...planeGeometry(m,type,s)}
+ upload('plane',m)
  }
- for(let side of [-1,1]){
- let x=side*span*.49,z=-len*.09
- if(!['f16','f18'].includes(type)){
- let h=s.flaps*.31
- let p=(u,v)=>[side*(r+(span*.5-r)*u),1.2*u-.04-v*sin(h)*len*.045,len*(-.18+.06*u-v*cos(h)*.045)]
- m.quad(p(.04,0),p(.66,0),p(.66,1),p(.04,1),[.53,.63,.72],2)
+ const a=s.hdg*R,b=s.pitch*R,c=s.roll*R
+ const X=[cos(a),0,-sin(a)],Y=[-sin(a)*sin(b),cos(b),-cos(a)*sin(b)],Z=[sin(a)*cos(b),sin(b),cos(a)*cos(b)]
+ vec(world,'modelX',X.map((v,j)=>v*cos(c)-Y[j]*sin(c)))
+ vec(world,'modelY',Y.map((v,j)=>v*cos(c)+X[j]*sin(c)))
+ vec(world,'modelZ',Z)
+ vec(world,'origin',[s.x,s.alt+airplane.offset,s.z])
+ draw('plane')
+ if(airplane.rotors.length){
+ const blades=new Mesh()
+ for(const [x,y,z,r,n] of airplane.rotors){
+ for(let j=0;j<n;j++){
+ const angle=j*2*Math.PI/n+(s.engine?s.time*(39+s.throttle*90):.37)
+ const p=(u,v)=>[x+r*(u*cos(angle)-v*sin(angle)),y+r*(u*sin(angle)+v*cos(angle)),z+.12*r*v]
+ for(const [a,b,c,d,col] of [[.05,.33,.038,.092,carbon],[.33,.9,.092,.041,carbon],[.9,1,.041,.026,enamel]])blades.quad(p(a,c),p(a,-c),p(b,-d),p(b,d),col,11)
  }
- if(['b737','b747','a320','cj4','g650'].includes(type))m.quad([x,1,-len*.05],[x+side*r*.29,r*1.22,-len*.11],[x+side*r*.29,r*1.22,-len*.14],[x,1,-len*.12],[.08,.29,.49],2)
  }
-}let m=new Mesh(),a=s.hdg*R,b=s.pitch*R,c=s.roll*R;for(let i=0;i<airplane.mesh.v.length;i+=10){let [x,y,z,nx,ny,nz,rr,gg,bb,mat]=airplane.mesh.v.slice(i,i+10);function rot(x,y,z){let xx=x*cos(c)+y*sin(c),yy=-x*sin(c)+y*cos(c),zz=z;let y2=yy*cos(b)+zz*sin(b),z2=-yy*sin(b)+zz*cos(b);return[xx*cos(a)+z2*sin(a),y2,-xx*sin(a)+z2*cos(a)]}let p=rot(x,y,z),n=rot(nx,ny,nz);m.v.push(p[0]+s.x,p[1]+s.alt+airplane.body*1.87-3.25,p[2]+s.z,...n,rr,gg,bb,7)}upload('plane',m)}
+ upload('rotors',blades);draw('rotors')
+ }
+ }
  let resolution=1,lastDraw=0,smoothed=16;let cityRoute=null,streets=[],trafficFrame=-1
 const centers={
  JFK:[40.7484,-73.9857,'Empire State Building','empire',1454],BOS:[42.3493,-71.075,'Hancock Tower','glass',790],
@@ -1130,7 +1392,7 @@ function monument(m,kind,x,y,z,h,code){
  lastDraw=s.paused?0:stamp
  const w=canvas.clientWidth,h=canvas.clientHeight,d=Math.min(window.devicePixelRatio||1,1.6,Math.max(1,1700/w))*resolution;if(w<3||h<3)return;if(canvas.width!==Math.round(w*d)||canvas.height!==Math.round(h*d)){canvas.width=Math.round(w*d);canvas.height=Math.round(h*d)}gl.viewport(0,0,canvas.width,canvas.height);
  let a=s.hdg*R,b=s.pitch*R,c=s.roll*R,external=camera===1,eye=[s.x,s.alt+5,s.z];
- if(external){let len=fleet[type]?.[0]||(type==='jet'?103:type==='twin'?72:28),dist=s.wide?Math.max(1450,len*8):len*(s.scenic?2.65:2.15);a+=s.orbit||0;b=-(s.tilt||.24);eye=[s.x-sin(a)*dist*cos(b),s.alt+len*.025-dist*sin(b),s.z-cos(a)*dist*cos(b)];c*=.16}
+ if(external){let len=fleet[type]?.[0]||(type==='jet'?103:type==='twin'?72:28),dist=s.wide?Math.max(1450,len*8):Math.max(len,fleet[type][1])*(s.scenic?2.65:(s.chaseZoom||1.47));a+=s.orbit||0;b=-(s.tilt||.24);eye=[s.x-sin(a)*dist*cos(b),s.alt+fleet[type][2]*2.15-5-dist*sin(b),s.z-cos(a)*dist*cos(b)];c*=.16}
  let forward=[sin(a)*cos(b),sin(b),cos(a)*cos(b)],right0=[cos(a),0,-sin(a)],up0=[-sin(a)*sin(b),cos(b),-cos(a)*sin(b)];
  let right=right0.map((v,i)=>v*cos(c)-up0[i]*sin(c)),up=up0.map((v,i)=>v*cos(c)+right0[i]*sin(c));
  let yaw=s.lookX||0,pitch=s.lookY??-.16,headF=[sin(yaw)*cos(pitch),sin(pitch),cos(yaw)*cos(pitch)],headR=[cos(yaw),0,-sin(yaw)],headU=[-sin(yaw)*sin(pitch),cos(pitch),-cos(yaw)*sin(pitch)]
@@ -1149,7 +1411,7 @@ function monument(m,kind,x,y,z,h,code){
  buildAirports(route,terrain,s,ends);if(window.SkylineGeo){drawImagery(s,route,terrain,{eye,right,up,forward,shadowPos,shadowAxis,fog:horizon},{aspect,focal,visibility,night,storm});gl.useProgram(world);for(let [n,v] of Object.entries({eye,right,up,forward,sun,shadowPos,shadowAxis,fog:horizon}))vec(world,n,v);for(let [n,v] of Object.entries({aspect,focal,visibility,ambient:night?.23:storm>.5?.59:.54,night,lightsOn:s.lights?1:0}))f(world,n,v)}f(world,'sceneryFade',fade);if(fade>0)draw('airport');
  if(route.runways?.length){cityBlocks(route,terrain,ends,near);if(near?.length&&!ends.length)f(world,'sceneryFade',1);draw('city');drive(s)}
  f(world,'sceneryFade',1)
- if(external){buildPlane(s,type);draw('plane')}
+ if(external)buildPlane(s,type)
  gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE);gl.depthMask(false);f(world,'sceneryFade',fade);if(fade>0)draw('lights',gl.POINTS);f(world,'sceneryFade',1);gl.depthMask(true);gl.disable(gl.BLEND);
  if(camera===0){
  gl.clear(gl.DEPTH_BUFFER_BIT)
