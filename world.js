@@ -269,18 +269,52 @@ function create(canvas){
  for(let a=25;a<len;a+=78)Q(a,-width,a+.13,width,[.125,.13,.14],.20,5)
 }
  function realAirports(m,l,route){for(let v of route.runways){let dx=v.x2-v.x1,dz=v.z2-v.z1,len=Math.hypot(dx,dz),sx=dx/len,sz=dz/len,wx=sz,wz=-sx,y=Math.max(0,v.elev)+1.3,P=(a,b,h=0)=>[v.x1+sx*a+wx*b,y+h,v.z1+sz*a+wz*b],Q=(a,b,c,d,col,h=0,mat=1)=>m.quad(P(a,b,h),P(c,b,h),P(c,d,h),P(a,d,h),col,mat,[0,1,0]);let width=v.width/2;Q(-15,-width-7,len+15,width+7,C.concrete);Q(0,-width,len,width,v.surface.includes('CON')?[.48,.49,.47]:C.asphalt,.18);runwayDetails(Q,len,width,v);for(let a=415;a<len-525;a+=200)Q(a,-1.5,a+120,1.5,C.white,.42,2);for(let sign of [-1,1]){Q(20,sign*(width-4),len-20,sign*(width-7),C.white,.48,2);for(let a=0;a<=len;a+=140)l.point(P(a,sign*(width+3),2.5),C.red);let end=sign===-1?0:len,dir=sign===-1?1:-1;for(let b=-width+9;b<width-9;b+=14){if(Math.abs(b)<5)continue;Q(end+dir*90,b-4,end+dir*220,b+4,C.white,.5,2)}for(let b=-width;b<=width;b+=18)l.point(P(end,b,2.5),C.red)}}}
- function buildAirports(route,terrain,s){let key=route.a[0]+route.b[0]+(window.SkylineGeo?.featuresRevision()||0);if(key===routeKey)return;routeKey=key;let m=new Mesh(),l=new Mesh();if(route.runways?.length){realAirports(m,l,route);osmAirport(m,route,route.a,route.departureLayout);osmAirport(m,route,route.b,route.arrivalLayout);upload('airport',m);upload('lights',l);return}airportMesh(m,l,0,0,route.bearing,7);airportMesh(m,l,route.x,route.z,route.bearing,19);
+ function groundObjects(m,route,layout){
+ let v=layout?.selected;if(!v)return
+ let a=v.heading*R,base=Math.max(0,v.elev),loc=(z,x)=>[v.tx+sin(a)*z+cos(a)*x,v.tz+cos(a)*z-sin(a)*x]
+ for(let side of [-1,1]){
+ for(let k=1;k<Math.floor(v.groundLength/1000);k++){
+ let [x,z]=loc(k*1000,side*(v.width/2+49))
+ if(route.runways.some(r=>r!==v&&window.SkylineGeo.contains(r,x,z,12)))continue
+ m.box(x-4,base,z-1,8,5,2,[.12,.12,.11],2);m.box(x-4,base+5,z-1,8,.6,2,[.98,.76,.12],2)
+ }
+ for(let j=0;j<13;j++){
+ let [x,z]=loc(700+j*510,side*(1250+random(j,side)*560))
+ if(route.runways.some(r=>window.SkylineGeo.contains(r,x,z,360)))continue
+ let h=35+random(j,3)*39,w=100+random(j,4)*120
+ m.box(x,base-8,z,w,h,136,[.52,.56,.58],3)
+ m.box(x-3,base+h-8,z-3,w+6,4,142,[.71,.73,.72],2)
+ if(j===3&&side===1){
+ m.box(x,base,z,32,139,32,[.68,.65,.6],2);m.box(x-14,base+139,z-14,60,24,60,[.15,.27,.33],3)
+ m.box(x-18,base+163,z-18,68,4,68,[.76,.73,.65],2);m.box(x+15,base+167,z+15,2,38,2,[.52,.53,.54],2)
+ }
+ }
+ }
+}
+function buildAirports(route,terrain,s){let key=route.a[0]+route.b[0]+(window.SkylineGeo?.featuresRevision()||0);if(key===routeKey)return;routeKey=key;let m=new Mesh(),l=new Mesh();if(route.runways?.length){realAirports(m,l,route);for(let layout of [route.departureLayout,route.arrivalLayout])groundObjects(m,route,layout);osmAirport(m,route,route.a,route.departureLayout);osmAirport(m,route,route.b,route.arrivalLayout);upload('airport',m);upload('lights',l);return}airportMesh(m,l,0,0,route.bearing,7);airportMesh(m,l,route.x,route.z,route.bearing,19);
  for(let [ax,az,seed] of [[0,0,1],[route.x,route.z,2]]){
  for(let i=0;i<340;i++){let a=random(i,seed)*2*Math.PI,r=8400+random(i,seed+5)*25000,x=ax+sin(a)*r,z=az+cos(a)*r,b=terrain(x,z);let h=22+random(i,seed+8)**3*500,w=75+random(i,seed+9)*180,d=65+random(i,seed+10)*155;let c=[.36+random(i,7)*.20,.40+random(i,7)*.18,.43+random(i,7)*.17];m.box(x,b,z,w,h,d,c,3)}
  for(let i=0;i<600;i++){let a=random(i,seed+22)*2*Math.PI,r=7000+random(i,seed+50)*26000,x=ax+sin(a)*r,z=az+cos(a)*r,b=terrain(x,z);let h=24+random(i,seed+80)*36;let base=[.21,.31,.14];for(let k=0;k<5;k++){let ang=k*Math.PI*2/5,next=(k+1)*Math.PI*2/5;m.tri([x,b+h,z],[x+cos(ang)*h*.31,b+3,z+sin(ang)*h*.31],[x+cos(next)*h*.31,b+3,z+sin(next)*h*.31],base,4)}}
  }
  upload('airport',m);upload('lights',l)
  }
- function buildPlane(s,type){if(airplane.type!==type){let m=new Mesh();airplane={type,mesh:m,...planeGeometry(m,type)}}let m=new Mesh(),a=s.hdg*R,b=s.pitch*R,c=s.roll*R;for(let i=0;i<airplane.mesh.v.length;i+=10){let [x,y,z,nx,ny,nz,rr,gg,bb,mat]=airplane.mesh.v.slice(i,i+10);function rot(x,y,z){let xx=x*cos(c)+y*sin(c),yy=-x*sin(c)+y*cos(c),zz=z;let y2=yy*cos(b)+zz*sin(b),z2=-yy*sin(b)+zz*cos(b);return[xx*cos(a)+z2*sin(a),y2,-xx*sin(a)+z2*cos(a)]}let p=rot(x,y,z),n=rot(nx,ny,nz);m.v.push(p[0]+s.x,p[1]+s.alt+Math.max(0,airplane.body*1.35-5),p[2]+s.z,...n,rr,gg,bb,mat)}upload('plane',m)}
+ function buildPlane(s,type){if(airplane.type!==type||airplane.gear!==s.gear){
+ let m=new Mesh();airplane={type,gear:s.gear,mesh:m,...planeGeometry(m,type)}
+ const {body:r,len,span}=airplane
+ if(s.gear)for(let side of [-1,0,1]){
+ let x=side*span*.105,z=len*(side?-.075:.30),y=-r*1.63
+ m.box(x-r*.045,y,z-r*.045,r*.09,-y,r*.09,[.55,.58,.6],2)
+ m.ellipsoid(x,y,z,r*.13,r*.24,r*.24,[.042,.046,.055],2,12,6)
+ }
+ for(let side of [-1,1]){
+ let x=side*span*.49,z=-len*.09
+ if(['b737','b747','a320','cj4','g650'].includes(type))m.quad([x,1,-len*.05],[x+side*r*.29,r*1.22,-len*.11],[x+side*r*.29,r*1.22,-len*.14],[x,1,-len*.12],[.08,.29,.49],2)
+ }
+}let m=new Mesh(),a=s.hdg*R,b=s.pitch*R,c=s.roll*R;for(let i=0;i<airplane.mesh.v.length;i+=10){let [x,y,z,nx,ny,nz,rr,gg,bb,mat]=airplane.mesh.v.slice(i,i+10);function rot(x,y,z){let xx=x*cos(c)+y*sin(c),yy=-x*sin(c)+y*cos(c),zz=z;let y2=yy*cos(b)+zz*sin(b),z2=-yy*sin(b)+zz*cos(b);return[xx*cos(a)+z2*sin(a),y2,-xx*sin(a)+z2*cos(a)]}let p=rot(x,y,z),n=rot(nx,ny,nz);m.v.push(p[0]+s.x,p[1]+s.alt+airplane.body*1.87-3.25,p[2]+s.z,...n,rr,gg,bb,mat)}upload('plane',m)}
  function render(s,route,camera,type,terrain){
  const w=canvas.clientWidth,h=canvas.clientHeight,d=Math.min(window.devicePixelRatio||1,2,Math.max(1,2100/w));if(w<3||h<3)return;if(canvas.width!==Math.round(w*d)||canvas.height!==Math.round(h*d)){canvas.width=Math.round(w*d);canvas.height=Math.round(h*d)}gl.viewport(0,0,canvas.width,canvas.height);
  if(window.SkylineGeo){let loc=window.SkylineGeo.unproject(s.x,s.z,route.a);window.SkylineGeo.updateElevation(...loc);let ver=window.SkylineGeo.elevationRevision();if(ver!==null&&ver!==demVersion){demVersion=ver;for(let e of tileCache.values()){if(e.buffer)gl.deleteBuffer(e.buffer);imageryMesh(e,route,terrain)}}}let a=s.hdg*R,b=s.pitch*R,c=s.roll*R,external=camera===1,eye=[s.x,s.alt+5,s.z];
- if(external){let len=fleet[type]?.[0]||(type==='jet'?103:type==='twin'?72:28),dist=len*1.95;eye=[s.x-sin(a)*dist,s.alt+len*.63,s.z-cos(a)*dist];b=-.23;c*=.35}
+ if(external){let len=fleet[type]?.[0]||(type==='jet'?103:type==='twin'?72:28),dist=len*1.72;a+=s.orbit||0;b=-(s.tilt||.24);eye=[s.x-sin(a)*dist*cos(b),s.alt+len*.08-dist*sin(b),s.z-cos(a)*dist*cos(b)];c*=.16}
  let forward=[sin(a)*cos(b),sin(b),cos(a)*cos(b)],right0=[cos(a),0,-sin(a)],up0=[-sin(a)*sin(b),cos(b),-cos(a)*sin(b)];
  let right=right0.map((v,i)=>v*cos(c)-up0[i]*sin(c)),up=up0.map((v,i)=>v*cos(c)+right0[i]*sin(c));
  let night=s.weather==='night'?1:0,storm=s.weather==='rain'?1:s.weather==='fog'?.78:s.weather==='crosswind'?.20:0,visibility=s.weather==='fog'?6500:s.weather==='rain'?22000:night?42000:68000,cloud=s.weather==='rain'?.95:s.weather==='fog'?.94:s.weather==='crosswind'?.68:.43;
