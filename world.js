@@ -328,7 +328,7 @@ void main(){
  float station=dot(ground,trackAxis.xy)-trackAxis.z;
  float across=dot(ground,vec2(trackAxis.y,-trackAxis.x));
  float w=station-sector.y+84.*sin(across*.006)+30.*sin(across*.023);
- opacity=1.-smoothstep(-400.,400.,w);
+ opacity=1.-smoothstep(-215.,215.,w);
  }
  vec3 rgb=texture2D(tile,tex,-.54).rgb;float lum=dot(rgb,vec3(.2126,.7152,.0722));rgb=mix(vec3(lum),rgb,1.15);
  rgb=clamp((rgb-.4)*1.07+.376,0.,1.);
@@ -909,9 +909,9 @@ function create(canvas){
  let surface,frameData,depthBuffer,planeCache={}
  function addStrip(job,z,img,x,y,a,b,c,d,e){
  const {scale,origin}=job.chart
- const unit=Math.max(1,Math.ceil((job.route.short.length+22000)/(tablet?32000:48000)*2)/2)
- const start=Math.floor(Math.max(-6000,z.limits[0]-540)/unit)
- const end=Math.ceil(Math.min(job.route.short.length+14000,z.limits[1]+540)/unit)
+ const unit=Math.max(1,Math.ceil((job.route.short.length+12500)/(tablet?36000:48000)*2)/2)
+ const start=Math.floor(Math.max(-2500,z.limits[0]-540)/unit)
+ const end=Math.ceil(Math.min(job.route.short.length+10000,z.limits[1]+540)/unit)
  if(!z.strip){
  const map=document.createElement('canvas')
  map.width=1024;map.height=end-start
@@ -920,9 +920,7 @@ function create(canvas){
  const {pen}=z.strip,k=scale/unit
  pen.setTransform((a-x)*k,(b-y)*k,(c-x)*k,(d-y)*k,512+(x-512)*k,end+(y-origin)*k)
  pen.globalCompositeOperation=e.zoom>=z.top?'source-over':'destination-over'
-
  pen.drawImage(img,-.00045,-.00045,1.0009,1.0009)
-
  }
  function blendColor(a,b,k){
  const r=0xff00ff,g=0xff00
@@ -932,7 +930,7 @@ function create(canvas){
  const {map,pen,unit,start,end}=z.strip
  const pixels=new Uint32Array(pen.getImageData(0,0,1024,map.height).data.buffer)
  if(!job.atlas){
- const top=Math.ceil((job.route.short.length+14000)/unit)
+ const top=Math.ceil((job.route.short.length+10000)/unit)
  job.atlas={top,unit,data:new Uint32Array(1024*(top-start))}
  }
  const {data,top}=job.atlas
@@ -946,7 +944,7 @@ function create(canvas){
  const k=j+offset
  if(!pixels[j])continue
  const progress=(map.height-(j>>10)-.5)/overlap
- const t=clamp(progress+4*progress*(1-progress)*wave[j%1024]/overlap,0,1)
+ const t=clamp(.5+2.36*(progress-.5+4*progress*(1-progress)*wave[j%1024]/overlap),0,1)
  data[k]=data[k]?blendColor(data[k],pixels[j],Math.round(t*t*(3-2*t)*256)):pixels[j]
  }
  map.width=1;z.strip=null
@@ -1516,7 +1514,7 @@ function create(canvas){
  z.top=top
  if(us&&lat>40.995&&lat<42.87&&lon> -73.57&&lon< -70&&typeof window.fetch==='function'&&z.tiles.length<115){
  const [a,b]=geo.mercator(lat,lon,18)
- const radius=tablet?1:1.14
+ const radius=1.14
  for(let j=Math.floor(b-radius);j<=Math.floor(b+radius);j++)for(let i=Math.floor(a-radius);i<=Math.floor(a+radius);i++)tile(18,i,j)
  }
  for(const [level,radius] of [[9,.68],[top-2,1.24],[top,1.48]]){
@@ -1559,7 +1557,9 @@ function create(canvas){
  if(!ny&&!ri&&lat>41&&lat<42.87&&lon> -73.57&&lon< -70)continue
  e.detailSource=ny?'NYS ITS':ri?'RIGIS':'NAIP'
  const service=ny?'https://orthos.its.ny.gov/arcgis/rest/services/wms/Latest/MapServer/export':ri?'https://maps.edc.uri.edu/rigis/rest/services/IMG/RI_202108_RGB_3in_web/ImageServer/exportImage':'https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPPlus/ImageServer/exportImage'
- e.detailURL=service+'?bbox='+encodeURIComponent(box)+'&bboxSR=3857&imageSR=3857&size=1024%2C1024&format=jpg&f=image'
+ const params='?bbox='+encodeURIComponent(box)+'&bboxSR=3857&imageSR=3857&size=1024%2C1024&format=jpg&f=image'
+ e.detailURL=service+params
+ if(ri||ny)e.alternate='https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPPlus/ImageServer/exportImage'+params
  upgrades++
  }
  job.samples=samples
@@ -1635,6 +1635,13 @@ function create(canvas){
  else{img=null;failures[service]=(failures[service]||0)+1}
  }
  if(job.cancelled)return
+ if(!img&&e.alternate&&!(failures.NAIP>=4)){
+ const alternate=await packedPhoto(e.alternate)
+ if(job.cancelled)return
+ if(alternate?.width===1024&&alternate.height===1024&&hasDetail(alternate)){
+ img=alternate;e.id='NAIP';e.detailSource='NAIP';failures.NAIP=0
+ }else failures.NAIP=(failures.NAIP||0)+1
+ }
  if(!img)img=await packedPhoto(e.url)
  if(e.optional&&img&&!hasDetail(img))img=null
  if(e.optional&&!img){failures[service]=(failures[service]||0)+1;return}

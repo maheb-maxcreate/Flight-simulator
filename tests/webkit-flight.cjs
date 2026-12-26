@@ -7,7 +7,12 @@ async function main(){
  const page=await browser.newPage({viewport:{width:1024,height:768},deviceScaleFactor:2,isMobile:true,hasTouch:true})
  page.on('pageerror',e=>console.error(e.message))
  const version=fs.readFileSync('index.html','utf8').match(/FLIGHT SIMULATOR · ([\d.]+)/)[1]
+ for(let i=0;i<10;i++){
  await page.goto('https://maheb-maxcreate.github.io/Flight-simulator/?flightcheck=JFK-BOS&build='+version+'&check='+Date.now(),{waitUntil:'domcontentloaded'})
+ if(await page.getByText('FLIGHT SIMULATOR · '+version).isVisible())break
+ await page.goto('about:blank')
+ await new Promise(r=>setTimeout(r,15000))
+ }
  await page.getByText('FLIGHT SIMULATOR · '+version).waitFor({timeout:10000})
  console.log('WebKit on Linux',version)
  let retries=0
