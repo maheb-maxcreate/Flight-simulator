@@ -379,8 +379,160 @@ function buildAirports(route,terrain,s){let key=route.a[0]+route.b[0]+(route.sho
  }
 }let m=new Mesh(),a=s.hdg*R,b=s.pitch*R,c=s.roll*R;for(let i=0;i<airplane.mesh.v.length;i+=10){let [x,y,z,nx,ny,nz,rr,gg,bb,mat]=airplane.mesh.v.slice(i,i+10);function rot(x,y,z){let xx=x*cos(c)+y*sin(c),yy=-x*sin(c)+y*cos(c),zz=z;let y2=yy*cos(b)+zz*sin(b),z2=-yy*sin(b)+zz*cos(b);return[xx*cos(a)+z2*sin(a),y2,-xx*sin(a)+z2*cos(a)]}let p=rot(x,y,z),n=rot(nx,ny,nz);m.v.push(p[0]+s.x,p[1]+s.alt+airplane.body*1.87-3.25,p[2]+s.z,...n,rr,gg,bb,7)}upload('plane',m)}
  let resolution=1,lastDraw=0,smoothed=16;let cityRoute=null,streets=[],trafficFrame=-1
+const centers={
+ JFK:[40.7484,-73.9857,'Empire State Building','empire',1454],BOS:[42.3493,-71.075,'Hancock Tower','glass',790],
+ ORD:[41.8789,-87.6359,'Willis Tower','willis',1451],DCA:[38.8895,-77.0353,'Washington Monument','obelisk',555],
+ SEA:[47.6205,-122.3493,'Space Needle','needle',605],SFO:[37.8199,-122.4783,'Golden Gate Bridge','bridge',745],
+ YYZ:[43.6426,-79.3871,'CN Tower','needle',1815],CDG:[48.8583,2.2945,'Eiffel Tower','iron',1083],
+ LHR:[51.5045,-.0865,'The Shard','spire',1016],DXB:[25.1972,55.2744,'Burj Khalifa','burj',2717],
+ HND:[35.6586,139.7454,'Tokyo Tower','iron',1092],SYD:[-33.8568,151.2153,'Sydney Opera House','sails',220],
+ SIN:[1.2834,103.8607,'Marina Bay Sands','sands',656],ICN:[37.5125,127.1025,'Lotte World Tower','spire',1821],
+ HKG:[22.285,114.159,'Two IFC','glass',1362],MIA:[25.765,-80.191,'Brickell','glass',720],
+ LAX:[34.0501,-118.254,'US Bank Tower','round',1018],LAS:[36.1475,-115.1566,'Strat Tower','needle',1149],
+ DEN:[39.7452,-104.9874,'Republic Plaza','glass',714],ATL:[33.7708,-84.386,'Bank of America Plaza','spire',1023],
+ AMS:[52.373,4.893,'Royal Palace','palace',170],FCO:[41.8902,12.4922,'Colosseum','arena',157],
+ BOM:[18.922,72.8347,'Gateway of India','gate',85],DEL:[28.6129,77.2295,'India Gate','gate',138],
+ MUC:[48.174,11.553,'Olympic Tower','needle',955],MAD:[40.477,-3.688,'Cuatro Torres','glass',815],
+ ZRH:[47.385,8.517,'Prime Tower','glass',413],YVR:[49.287,-123.113,'Canada Place','sails',170]
+}
+function monument(m,kind,x,y,z,h,code){
+ const stone=[.77,.71,.59],silver=[.71,.76,.8],blue=[.27,.48,.62],rust=[.73,.19,.09],green=[.23,.62,.51],gold=[1,.71,.15],slate=[.21,.24,.27]
+ const box=(u,b,v,w,t,d,col,mat=2)=>m.box(x+u-w/2,y+b,z+v-d/2,w,t,d,col,mat)
+ const ball=(u,b,v,w,t,d,col,mat=2)=>m.ellipsoid(x+u,y+b,z+v,w,t,d,col,mat,16,9)
+ function rod(A,B,r,q,col,n=10){
+ let V=B.map((b,i)=>b-A[i]),len=Math.hypot(...V)||1
+ V=V.map(k=>k/len)
+ const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]]
+ let U=cross(V,Math.abs(V[2])<.92?[0,0,1]:[1,0,0]),l=Math.hypot(...U)||1;U=U.map(k=>k/l)
+ let T=cross(V,U)
+ const at=(p,R,i)=>p.map((k,j)=>[x,y,z][j]+k+R*(U[j]*cos(i*6.283185/n)+T[j]*sin(i*6.283185/n)))
+ for(let i=0;i<n;i++)m.quad(at(A,r,i),at(A,r,i+1),at(B,q,i+1),at(B,q,i),col,2)
+ }
+ const pole=(lo,hi,r,q,col,n)=>rod([0,lo,0],[0,hi,0],r,q,col,n)
+ if(kind==='liberty'){
+ let k=h/305
+ const limb=(a,b,r,q,c=green)=>rod(a.map(j=>j*k),b.map(j=>j*k),r*k,q*k,c)
+ const orb=(a,b,c,r,t,d,col)=>ball(a*k,b*k,c*k,r*k,t*k,d*k,col)
+ orb(0,0,0,190,11,146,[.24,.41,.2])
+ for(let [b,w,t] of [[6,125,16],[22,86,19],[41,67,15],[56,54,71],[127,65,9],[136,51,15]])box(0,b*k,0,w*k,t*k,w*k,stone)
+ limb([0,151,0],[0,223,0],26,14);limb([0,218,0],[0,243,0],15,21)
+ for(let i=0;i<12;i++){let a=i*.524;limb([cos(a)*25,151,sin(a)*25],[cos(a)*14,224,sin(a)*14],3,1.7,[.19,.51,.43])}
+ orb(0,254,0,11,15,11,green);orb(0,264,0,15,4,14,green)
+ for(let i=-3;i<=3;i++)limb([0,262,0],[sin(i*.5)*27,265+cos(i*.5)*23,0],3,.12)
+ limb([-16,238,0],[-27,263,0],9,6);limb([-27,263,0],[-31,286,0],6,4)
+ limb([-31,280,0],[-31,295,0],3,8,stone);orb(-31,300,0,5,9,5,gold);limb([-31,304,0],[-27,315,0],4,.1,gold)
+ limb([16,236,0],[27,216,0],9,6);box(22*k,215*k,-10*k,15*k,25*k,6*k,[.14,.41,.35])
+ }else if(kind==='empire'){
+ for(let [b,w,d,t] of [[0,405,202,166],[166,325,175,146],[312,238,158,143],[455,193,147,517],[972,170,133,105],[1077,133,112,87],[1164,94,90,62]]){
+ box(0,b,0,w,t,d,stone,3)
+ for(let side of [-1,1])for(let j=-2;j<=2;j++)box(w*j*.213,b,side*d*.5,7,t,7,stone)
+ box(0,b+t-6,0,w+5,6,d+5,silver)
+ }
+ pole(1226,1260,48,27,stone);pole(1260,1330,25,15,silver);pole(1330,h,7,3,silver);ball(0,h,0,5,5,5,rust,9)
+ }else if(kind==='bridge'){
+ box(0,208,0,95,17,4300,rust)
+ for(let side of [-1,1]){
+ for(let d of [-1,1])box(side*60,0,d*1350,22,h,58,rust)
+ for(let i=-14;i<14;i++){
+ let p=j=>[side*60,272+450*(j/14)**2,j*96]
+ rod(p(i),p(i+1),6,6,rust,5);rod([side*60,215,i*96],p(i),2,2,rust,4)
+ }
+ for(let j=0;j<4;j++)box(0,300+j*130,side*1350,130,20,30,rust)
+ }
+ }else if(kind==='iron'){
+ let col=code==='HND'?rust:[.38,.28,.21]
+ for(let i of [-1,1])for(let j of [-1,1]){
+ let p=t=>[i*(20+178*(1-t)**3),t*h,j*(20+178*(1-t)**3)]
+ for(let n=0;n<12;n++)rod(p(n/12),p((n+1)/12),23-n*1.6,22-n*1.6,col,5)
+ }
+ for(let t of [.18,.4,.87])box(0,t*h,0,65+360*(1-t)**3,20,65+360*(1-t)**3,col)
+ pole(.88*h,h,16,2,silver)
+ }else if(kind==='needle'){
+ pole(0,h*.78,43,16,silver);ball(0,h*.74,0,91,32,91,blue);ball(0,h*.79,0,106,15,106,silver);pole(h*.79,h,14,2,silver)
+ }else if(kind==='willis'||kind==='burj'){
+ for(let i=-1;i<2;i++)for(let j=-1;j<2;j++){let t=h*(1-.24*Math.abs(i)-.17*Math.abs(j));box(i*73,0,j*73,74,t,74,kind==='willis'?slate:blue,3)}
+ pole(h,h*1.13,9,2,silver)
+ }else if(kind==='sands'){
+ for(let i of [-1,0,1])box(i*255,0,0,167,h,138,blue,3)
+ ball(0,h,0,489,34,94,silver)
+ }else if(kind==='sails'){
+ for(let j=0;j<5;j++)rod([j*104-205,0,0],[j*104-265,h*(1-j*.09),34],99,3,[.96,.94,.86],14)
+ }else if(kind==='arena'){
+ for(let i=0;i<44;i++)box(275*cos(i/7),0,218*sin(i/7),48,h*(i<19?1:.63),46,stone,3)
+ }else if(kind==='gate'){
+ for(let i of [-1,1])box(i*37,0,0,34,h,45,stone)
+ box(0,h*.7,0,113,h*.34,51,stone)
+ }else if(kind==='obelisk'){pole(0,h*.91,38,24,stone,4);pole(h*.91,h,24,0,stone,4)}
+ else if(kind==='spire'){pole(0,h,139,5,blue,5)}
+ else if(kind==='round'){pole(0,h,99,78,silver,18);pole(h,h+60,60,40,blue)}
+ else{box(0,0,0,210,h,130,kind==='palace'?stone:blue,3);box(0,h,0,191,13,116,silver)}
+}
+ const blocks=new Map()
+ let cityVersion=0,drawnVersion=-1
+ function footprints(code,lat,lon){
+ if(blocks.has(code))return blocks.get(code)
+ blocks.set(code,[])
+ if(typeof fetch==='undefined')return []
+ const q='[out:json][timeout:15];(way["building"]["height"](around:950,'+lat+','+lon+');way["building"]["building:levels"](around:700,'+lat+','+lon+');way["highway"~"^(primary|secondary|tertiary)$"](around:1000,'+lat+','+lon+'););out geom 550;'
+ fetch('https://overpass.private.coffee/api/interpreter?data='+encodeURIComponent(q),{credentials:'omit'}).then(r=>r.ok?r.json():null).then(data=>{
+ let result=(data?.elements||[]).filter(e=>e.geometry?.length>1&&e.geometry.length<110)
+ if(result.length){blocks.set(code,result);cityVersion++}
+ }).catch(()=>{})
+ return []
+ }
+ function downtown(m,route,terrain,end,v,code){
+ const [lat,lon,name,kind,height]=centers[code],geo=window.SkylineGeo,a=v.heading*R
+ const point=(lat,lon)=>geo.project(lat,lon,route.a)
+ let [rx,rz]=point(lat,lon),short=route.short,side=end?-1:1
+ const place=(f,b)=>[v.tx+sin(a)*f+cos(a)*b,v.tz+cos(a)*f-sin(a)*b]
+ let [cx,cz]=short?place(side*Math.min(5400,short.length*.26),side*2860):[rx,rz]
+ let base=short?short.base:terrain(cx,cz)
+ let spots=[[cx,cz,name,kind,height]]
+ if(code==='JFK'){
+ const liberty=short?place(side*2420,side*1180):point(40.6892,-74.0445)
+ spots.push([...liberty,'Statue of Liberty','liberty',short?532:305])
+ spots.push([...(short?place(side*7300,side*3490):point(40.7127,-74.0134)),'One World Trade Center','spire',1776])
+ if(short){
+ const [u,w]=liberty
+ m.ellipsoid(u,base+1,w,690,4,660,[.06,.29,.42],2,30,6)
+ }
+ }
+ if(code==='BOS')spots.push([...(short?place(side*2800,side*1980):point(42.347,-71.083)),'Prudential Tower','glass',750])
+ for(let [x,z,label,k,h] of spots){
+ let y=short?base:terrain(x,z)
+ monument(m,k,x,y,z,h,code)
+ route.landmarks.push({x,z,y:y+h,label,code})
+ }
+ const data=footprints(code,lat,lon),scale=short?.56:1
+ let total=0
+ for(let obj of data){
+ let pts=obj.geometry.map(p=>{let [x,z]=point(p.lat,p.lon);return [cx+(x-rx)*scale,cz+(z-rz)*scale]})
+ let sx=pts.reduce((a,b)=>a+b[0],0)/pts.length,sz=pts.reduce((a,b)=>a+b[1],0)/pts.length
+ if(route.runways.some(r=>geo.contains(r,sx,sz,300)))continue
+ let floor=short?base:terrain(sx,sz),tag=obj.tags
+ if(tag.highway){
+ for(let j=1;j<pts.length;j++){
+ let [x,z]=pts[j-1],[u,w]=pts[j],len=Math.hypot(x-u,z-w)
+ if(!len||len>950)continue
+ let dx=(w-z)/len*18,dz=(x-u)/len*18,y=floor+2.4
+ m.quad([x+dx,y,z+dz],[u+dx,y,w+dz],[u-dx,y,w-dz],[x-dx,y,z-dz],[.25,.26,.29],1,[0,1,0])
+ }
+ continue
+ }
+ if(pts.length<4||spots.some(([x,z])=>Math.hypot(sx-x,sz-z)<175))continue
+ let metres=parseFloat(tag.height),h=clamp((metres?(String(tag.height).includes('ft')?metres:metres*3.28):parseFloat(tag['building:levels'])*11||42)*scale,12,1650)
+ let top=floor+h,c=[.42+random(obj.id,3)*.23,.49,.53]
+ for(let j=1;j<pts.length;j++){
+ let [x,z]=pts[j-1],[u,w]=pts[j]
+ m.quad([x,floor-4,z],[u,floor-4,w],[u,top,w],[x,top,z],c,3)
+ m.tri([x,top,z],[u,top,w],[sx,top,sz],[.59,.61,.6],2,[0,1,0])
+ }
+ total++
+ }
+ return {cx,cz,spots,total}
+ }
  function cityBlocks(route,terrain){
- if(cityRoute===route||!window.SkylineGeo)return
+ if((cityRoute===route&&drawnVersion===cityVersion)||!window.SkylineGeo)return;drawnVersion=cityVersion;route.landmarks=[]
  cityRoute=route;streets=[];trafficFrame=-1
  const m=new Mesh(),pave=[.27,.29,.31],curb=[.52,.53,.51],lane=[.95,.83,.49]
  const slab=(x,z,w,d,y,col)=>m.quad([x,y,z],[x+w,y,z],[x+w,y,z+d],[x,y,z+d],col,2,[0,1,0])
@@ -389,31 +541,32 @@ function buildAirports(route,terrain,s){let key=route.a[0]+route.b[0]+(route.sho
  let v=(end?route.arrivalLayout:route.departureLayout)?.selected
  if(!v)continue
  let code=(end?route.b:route.a)[0],seed=Array.from(code).reduce((n,c)=>n*31+c.charCodeAt(0),0),a=v.heading*R
+ let hub=downtown(m,route,terrain,end,v,code)
  let peak=({JFK:1460,BOS:720,HKG:1520,DXB:2130,LAX:1020,HND:1150,SFO:980,CDG:630})[code]||620+random(seed,3)*480
  for(let district=0;district<2;district++){
  const side=(end?-1:1)*(district?-1:1),along=route.short?(end?-1:1)*route.short.length*(district?.35:.23):4900
  const size=district?6:10,step=350,reach=size*step/2,offset=side*(reach+1050+district*240)
- let cx=v.tx+sin(a)*along+cos(a)*offset,cz=v.tz+cos(a)*along-sin(a)*offset
+ let cx=hub.cx+(district? (end?-1:1)*3100:0),cz=hub.cz+(district?2410:0)
  for(let i=0;i<=size;i++)for(let j=0;j<=size;j++){
  let x=cx-reach+i*step,z=cz-reach+j*step
  for(let axis=0;axis<2;axis++){
  if(axis?j===size:i===size)continue
  let dx=axis?0:1,dz=1-dx,xx=x+dx*175,zz=z+dz*175
- if(!safe(xx,zz,230))continue
+ if(!safe(xx,zz,230)||hub.spots.some(([u,w])=>Math.hypot(xx-u,zz-w)<220))continue
  let y=terrain(xx,zz)+2.2
  slab(x-23,z-23,dx*step+46,dz*step+46,y,pave)
  slab(x+dx*25-1,z+dz*25-1,dx*298+2,dz*298+2,y+.3,lane)
  for(let k=0;k<5;k++)for(let sign of [-1,1])slab(x+dx*(34+k*61)+dz*sign*12,z+dz*(34+k*61)+dx*sign*12,dx*21+1,dz*21+1,y+.3,[.8,.81,.78])
  if(random(i*33+j,seed+axis)>.28)streets.push({x,z,y,dx,dz,id:streets.length})
  }
- if(i===size||j===size||!safe(x+175,z+175,265))continue
+ if(i===size||j===size||!safe(x+175,z+175,265)||(!district&&hub.total>35)||hub.spots.some(([u,w])=>Math.hypot(x+175-u,z+175-w)<(code==="JFK"?480:315)))continue
  const y=terrain(x+175,z+175)+2.5
  slab(x+24,z+24,302,302,y,curb)
  for(let k=0;k<4;k++){
  let key=i*419+j*11+k+district*2301,r=n=>random(key,seed+n)
  let bx=x+34+(k%2)*146,bz=z+34+Math.floor(k/2)*146,w=83+r(5)*50,d=85+r(7)*48
  let radius=Math.hypot(bx-cx,bz-cz)/reach
- let h=36+85*r(12)+Math.max(0,1-radius)**2*(district?.36:1)*peak*(.22+r(10)*.92)
+ let h=36+85*r(12)+Math.max(0,1-radius)**2*(district?.24:.55)*peak*(.22+r(10)*.92)
  if(r(3)<.13){slab(bx,bz,w,d,y+.5,[.19,.34,.18]);continue}
  let col=[[.31,.44,.52],[.57,.51,.45],[.61,.62,.59],[.33,.37,.4],[.42,.51,.56],[.56,.41,.34]][Math.floor(r(17)*6)]
  m.box(bx,y-10,bz,w,h+10,d,col,3)
@@ -462,6 +615,18 @@ function buildAirports(route,terrain,s){let key=route.a[0]+route.b[0]+(route.sho
  c130:['C-130',10,3,4,235,96,[.28,.31,.25]]
  }
  let cabinKey='',panelTime=-1,screen=null,atlas=null
+ function controls(s,type){
+ const [,id,count,eng,w]=cabins[type],fighter=id===8||id===9,offset=fighter?-82:Math.min(w-52,100)
+ const list=[],span=Math.min(w-7,163),front=['battery','avionicsPower','fuelPump','engine','brake','gear','lights','ap','nav','spoiler']
+ front.forEach((key,i)=>list.push([key,(i-4.5)*span/5,-57,191,span/5-1,14]))
+ for(let side of [-1,1]){
+ let keys=side===1?['more','less','extend','retract','up','down']:['pitot','antiIce','beacon','lights','higher','lower']
+ keys.forEach((key,i)=>list.push([key,side*(w-21),-70,140-i*36,31,15]))
+ }
+ if(!fighter&&id!==0)['battery','avionicsPower','fuelPump','pitot','antiIce','beacon','lights','engine','ap','nav','gear','spoiler'].forEach((key,i)=>list.push([key,24+35*(i%3),99,150-37*Math.floor(i/3),32,16]))
+ for(let i=0;i<eng;i++)list.push(['lever',offset-12+i*44/eng,-101,80+s.throttle*46,15,17])
+ return list
+ }
  function deck(type){
  const [name,id,count,eng,w,post,metal]=cabins[type],m=new Mesh(),dark=[.045,.057,.071],rim=[.12,.15,.18],light=[.57,.61,.63],fighter=id===8||id===9
  const box=(x,y,z,a,b,c,col=metal,mat=7)=>m.box(x,y,z,a,b,c,col,mat)
@@ -481,12 +646,7 @@ function buildAirports(route,terrain,s){let key=route.a[0]+route.b[0]+(route.sho
  let uv=(X,Y,u,v)=>[X,Y,197.5,0,0,-1,(i+u)/count,v,0,8]
  let A=uv(x,top,0,0),B=uv(x+width,top,1,0),C=uv(x+width,bottom,1,1),D=uv(x,bottom,0,1)
  m.v.push(...A,...B,...C,...A,...C,...D)
- for(let j=0;j<5;j++)box(x+width*(j+.5)/5-2,bottom-8,196,4,2.7,5,light)
- }
- for(let k=0;k<12+id;k++){
- let x=-w+12+(2*w-24)*k/(11+id)
- dot(x,-58,195,k%3?2.3:3.8,k%3?dark:light)
- if(k%2===0)box(x+4,-59,196,3,1.8,3,[.42,1,.64],9)
+ 
  }
  for(let side of [-1,1]){
  let X=side*w
@@ -498,7 +658,7 @@ function buildAirports(route,terrain,s){let key=route.a[0]+route.b[0]+(route.sho
  let foot=side*(fighter?w*.81:w*.89),head=foot*.83
  m.quad([foot-6,-45,238],[foot+6,-45,238],[head+7,122,180],[head-7,122,180],metal,7,[0,0,-1])
  box(X-side*22-14,-211,-115,28,138,284,rim)
- for(let i=0;i<16;i++)for(let row=0;row<2;row++)box(X-side*(15+row*12)-3,-73,-80+i*14,6,4,7,(i+row)%4?dark:light)
+ 
  }
  if(post)box(post-4,-46,226,8,175,12)
  if(id===10)box(-93,-46,225,8,175,12)
@@ -506,7 +666,7 @@ function buildAirports(route,terrain,s){let key=route.a[0]+route.b[0]+(route.sho
  box(-w,104,189,2*w,14,57,metal)
  if(!fighter&&id!==0){
  box(4,101,3,110,16,178,dark)
- for(let j=0;j<10;j++)for(let i=0;i<8;i++)box(10+i*13,97,12+j*16,7,5,8,(j+i+id)%5?metal:[.59,.77,.7],(j+i+id)%5?7:9)
+ 
  }
  if(fighter){
  for(let side of [-1,1])box(side*38-2,-48,173,4,81,6,rim)
@@ -551,6 +711,7 @@ function buildAirports(route,terrain,s){let key=route.a[0]+route.b[0]+(route.sho
  box(x,-122,78+s.throttle*46,4,21,5,light)
  box(x-2,-104,74+s.throttle*46,10,7,13,id===0?[.79,.12,.08]:dark)
  }
+ for(let [key,x,y,z,w,h] of controls(s,type))if(key!=='lever')box(x-w*.5,y-h*.5,z,w,h,3,s[key]===true?[.14,.54,.38]:dark)
  upload('levers',m)
  }
  function displays(s,type,route){
@@ -650,7 +811,7 @@ function buildAirports(route,terrain,s){let key=route.a[0]+route.b[0]+(route.sho
  draw('cabin');movingControls(s,type);draw('levers')
  }
  }
- return {render}
+ return {render,controls}
 }
 window.SkylineWorld={create};
 })();
