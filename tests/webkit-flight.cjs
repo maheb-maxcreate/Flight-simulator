@@ -1,0 +1,35 @@
+const {webkit}=require('playwright-core')
+const fs=require('node:fs')
+const assert=require('node:assert/strict')
+async function main(){
+ const browser=await webkit.launch({headless:false})
+ try{
+ const page=await browser.newPage({viewport:{width:1024,height:768},deviceScaleFactor:2,isMobile:true,hasTouch:true})
+ page.on('pageerror',e=>console.error(e.message))
+ const version=fs.readFileSync('index.html','utf8').match(/FLIGHT SIMULATOR · ([\d.]+)/)[1]
+ await page.goto('https://maheb-maxcreate.github.io/Flight-simulator/?flightcheck=JFK-BOS&build='+version+'&check='+Date.now(),{waitUntil:'domcontentloaded'})
+ await page.getByText('FLIGHT SIMULATOR · '+version).waitFor({timeout:10000})
+ console.log('WebKit on Linux',version)
+ let retries=0
+ for(let i=0;i<48;i++){
+ await new Promise(r=>setTimeout(r,12000))
+ const result=await page.locator('#checkStats').innerText()
+ console.log(result||await page.locator('#packPanel').innerText())
+ if(await page.locator('#photoWait').isVisible()&&/WebGL/.test(await page.locator('#photoWait').innerText()))throw Error('WebGL unavailable')
+ if(await page.locator('#packRetry').isVisible()){
+ if(++retries>2)throw Error('Preflight failed')
+ await page.locator('#packRetry').click()
+ }
+ if(await page.locator('#check.finished').isVisible()){
+ await page.locator('#shots').screenshot({path:'checkpoints.png'})
+ assert.match(result,/Stopped .*landing/)
+ assert.equal(await page.locator('#shots canvas').count(),16)
+ assert.match(result,/· 0 missing tiles · 0 new resources/)
+ assert.ok(Number(result.match(/([.\d]+) FPS/)?.[1])>=35)
+ return
+ }
+ }
+ throw Error('Flight did not finish')
+ }finally{await browser.close()}
+}
+main().catch(e=>{console.error(e);process.exitCode=1})
