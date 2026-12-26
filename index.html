@@ -944,9 +944,22 @@ function checkFlight(a){
  a.seen.add(name)
  const c=document.createElement('canvas'),b=document.createElement('button'),src=$('world')
  c.width=src.width;c.height=src.height
- c.getContext('2d').drawImage(src,0,0)
+ const g=c.getContext('2d',{willReadFrequently:true})
+ function capture(){
+ g.drawImage(src,0,0)
+ const row=g.getImageData(0,Math.floor(c.height/2),c.width,1)?.data
+ return !row||row.some((v,i)=>i%4!==3&&v>8)
+ }
+ let valid=capture()
+ if(!valid){
+ a.retries=(a.retries||0)+1
+ render()
+ valid=capture()
+ if(!valid)a.blank=(a.blank||0)+1
+ }
  b.textContent=name+' · '+Math.round(s.time)+'s'
- b.append(c);b.onclick=()=>b.classList.toggle('large');$('shots').append(b)
+ if(valid)b.append(c);else b.textContent+=' · Capture unavailable'
+ b.onclick=()=>b.classList.toggle('large');$('shots').append(b)
  }
  const elapsed=(performance.now()-a.start)/1000
  a.finished=s.landed||s.crash||s.time>=145||!webgl
@@ -959,7 +972,7 @@ function checkFlight(a){
  const dem=prepared.dem.filter(e=>e.error).length
  const airportsMissing=prepared.airports.filter(e=>e.status!=='ready').length
  $('check').hidden=false
- $('checkStats').textContent=[name,s.time.toFixed(1)+'s simulated',elapsed.toFixed(1)+'s elapsed',s.landed?s.landingGrade+' landing '+s.contact.rate+' ft/min':'',a.frames+' frames',a.gaps+' frames without zoom 16 under plane',prepared.queue.length+' tiles ('+a.sources+')',prepared.miss+' missing tiles',requests.length+' new resources',...new Set(requests.map(r=>new URL(r.name).hostname)),'Unavailable sets · '+dem+' elevation / '+airportsMissing+' airport / '+(prepared.featureMiss-dem-airportsMissing)+' building'].filter(Boolean).join(' · ')
+ $('checkStats').textContent=[name,s.time.toFixed(1)+'s simulated',elapsed.toFixed(1)+'s elapsed',s.landed?s.landingGrade+' landing '+s.contact.rate+' ft/min':'',a.frames+' frames',a.gaps+' frames without zoom 16 under plane',prepared.queue.length+' tiles ('+a.sources+')',prepared.miss+' missing tiles',requests.length+' new resources',(a.retries||0)+' capture retries',(a.blank||0)+' failed captures',...new Set(requests.map(r=>new URL(r.name).hostname)),'Unavailable sets · '+dem+' elevation / '+airportsMissing+' airport / '+(prepared.featureMiss-dem-airportsMissing)+' building'].filter(Boolean).join(' · ')
 }
 function frame(now){let dt=clamp((now-last)/1000,0,.5);last=now;if(page==='flight'){
  const state=routeStatus()
