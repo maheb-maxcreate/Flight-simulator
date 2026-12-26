@@ -55,6 +55,13 @@ uniform vec3 forward;
 float h(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
 float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y);}
 void main(){
+ if(material>9.5){
+ vec3 ray=normalize(eye-vpos);
+ float ripples=n(vpos.xz*vec2(.08,.37));
+ float reflectance=pow(1.-abs(ray.y),3.);
+ vec3 water=mix(color,fog,.16+.63*reflectance)+vec3(.08,.12,.14)*(ripples-.5);
+ gl_FragColor=vec4(water*(1.-night*.78),1.);return;
+ }
  if(material>8.5){gl_FragColor=vec4(color,1.);return;}
  if(material>7.5){gl_FragColor=vec4(texture2D(panel,color.xy).rgb,1.);return;}
  if(material>5.5&&material<6.5){vec2 d=gl_PointCoord-0.5;float r=length(d)*2.0;if(r>1.0)discard;float a=(1.0-r)*(1.0-r);gl_FragColor=vec4(mix(vec3(1.0,.015,.045),vec3(1.0,.37,.40),pow(1.0-r,6.0)),a);return;}
@@ -83,6 +90,10 @@ void main(){
   glass+=vec3(.13,.2,.27)*max(0.,1.-night)*(.4+.6*abs(vn.x));c=mix(c,glass,w*.82);
  }else if(material>3.5&&material<4.5){c*=.75+n(vpos.xz*.06)*.4;}
  float light=ambient+s*(1.0-ambient)*.96;
+ if(material>1.5&&material<4.5){
+ c*=mix(vec3(.86,.94,1.07),vec3(1.13,1.055,.93),s)*(1.-night*.12);
+ if(material>2.5&&material<3.5)c*=.87+.13*smoothstep(0.,.12,fract(vpos.y/15.));
+ }
  c*=light;
  if(material>6.5){
  vec3 N=normalize(vn),V=normalize(eye-vpos);
@@ -272,18 +283,18 @@ function create(canvas){
  let zones=route.short?[false,true]:[false]
  let sets=zones.map(arrival=>{
  let pos=arrival?route.short.toReal(s.x,s.z):[s.x,s.z]
- let [lat,lon]=geo.unproject(...pos,route.a),us=lat>=24&&lat<=50&&lon>=-125&&lon<=-66,agl=Math.max(0,s.alt-terrain(s.x,s.z)),top=us?16:14,levels=agl>16000?[9,11,13]:agl>6500?[10,12,14]:agl>2500?[10,13,Math.min(15,top)]:[10,13,top];if(!us)levels=levels.map(x=>Math.min(14,x));
+ let [lat,lon]=geo.unproject(...pos,route.a),us=lat>=24&&lat<=50&&lon>=-125&&lon<=-66,agl=Math.max(0,s.alt-terrain(s.x,s.z)),fr=lat>48&&lat<49.6&&lon>1&&lon<3.7,top=fr?17:us?16:14,levels=agl>16000?[9,11,13]:agl>6500?[10,12,14]:agl>2500?[10,13,Math.min(15,top)]:[10,13,top];if(fr&&agl<4500)levels=[10,13,15,17];if(!us&&!fr)levels=levels.map(x=>Math.min(14,x));
  let far=route.short&&arrival!==route.short.arrival(s.x,s.z)
  if(far)levels=[10,13]
  return {arrival,lat,lon,levels,far}})
  let key=sets.map(({levels,lat,lon})=>levels.join(",")+":"+levels.map(z=>geo.mercator(lat,lon,z).map(Math.floor).join(',')).join(':')).join('|')+':'+id;
  if(key===lastImageryKey)return lastTileSet;lastImageryKey=key;const needed=[];
  for(let {arrival,lat,lon,levels,far} of sets)for(let z of [...new Set(levels)]){let [px,py]=geo.mercator(lat,lon,z),cx=Math.floor(px),cy=Math.floor(py),n=2**z,r=z===levels.at(-1)||z===13?2:1;
- for(let dy=-r;dy<=r;dy++)for(let dx=-r;dx<=r;dx++){let rawX=cx+dx,y=cy+dy,x=((rawX%n)+n)%n;if(y<0||y>=n)continue;let loc=geo.tileGeo(x+.5,y+.5,z),src=geo.tileSource(loc[0],loc[1],z,x,y);if(src.id==='SENTINEL'&&z>14)continue;let k=arrival+':'+src.id+':'+z+':'+rawX+':'+y,entry=tileCache.get(k);if(!entry){entry={...src,arrival,key:k,zoom:z,rawX,y,status:'queued',generation:tileGeneration};imageryMesh(entry,route,terrain);tileCache.set(k,entry);tileQueue.push(entry)}entry.priority=(far?1.2:0)+Math.hypot(dx+.5+cx-px-.75*sin(s.hdg*R),dy+.5+cy-py+.75*cos(s.hdg*R))+(levels.at(-1)-z)*.14;entry.used=performance.now();needed.push(entry)}}
+ for(let dy=-r;dy<=r;dy++)for(let dx=-r;dx<=r;dx++){let rawX=cx+dx,y=cy+dy,x=((rawX%n)+n)%n;if(y<0||y>=n)continue;let loc=geo.tileGeo(x+.5,y+.5,z),src=geo.tileSource(loc[0],loc[1],z,x,y);if(loc[0]>48&&loc[0]<49.6&&loc[1]>1&&loc[1]<3.7&&z>=15)src={id:'IGN',url:'https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=ORTHOIMAGERY.ORTHOPHOTOS&STYLE=normal&FORMAT=image/jpeg&TILEMATRIXSET=PM&TILEMATRIX='+z+'&TILEROW='+y+'&TILECOL='+x};if(src.id==='SENTINEL'&&z>14)continue;let k=arrival+':'+src.id+':'+z+':'+rawX+':'+y,entry=tileCache.get(k);if(!entry){entry={...src,arrival,key:k,zoom:z,rawX,y,status:'queued',generation:tileGeneration};imageryMesh(entry,route,terrain);tileCache.set(k,entry);tileQueue.push(entry)}entry.priority=(far?1.2:0)+Math.hypot(dx+.5+cx-px-.75*sin(s.hdg*R),dy+.5+cy-py+.75*cos(s.hdg*R))+(levels.at(-1)-z)*.14;entry.used=performance.now();needed.push(entry)}}
  let required=new Set(needed.map(v=>v.key));tileQueue=tileQueue.filter(e=>{if(required.has(e.key))return true;disposeTile(e);tileCache.delete(e.key);return false});let old=[...tileCache.values()].filter(v=>!required.has(v.key)&&v.status!=='loading').sort((a,b)=>a.used-b.used);while(tileCache.size>110&&old.length){let e=old.shift();disposeTile(e);tileCache.delete(e.key)}tileQueue.sort((a,b)=>a.priority-b.priority);pumpTiles();lastTileSet=needed;return needed
  }
  function drawImagery(s,route,terrain,uniform,scalar){let entries=updateTiles(s,route,terrain),ready=entries.filter(v=>v.status==='ready').sort((a,b)=>a.zoom-b.zoom);if(ready.length){gl.useProgram(imagery);for(let [n,v] of Object.entries(uniform))vec(imagery,n,v);for(let [n,v] of Object.entries(scalar))f(imagery,n,v);gl.uniform1i(u(imagery,'tile'),0);gl.activeTexture(gl.TEXTURE0);gl.enable(gl.POLYGON_OFFSET_FILL);for(let e of ready){let q=route.short,dir=e.arrival?1:-1;vec(imagery,'splitLine',q?[dir*q.ux,dir*q.uz,-dir*(q.ox*q.ux+q.oz*q.uz+q.length*.5)]:[0,0,1]);gl.polygonOffset(0,-1);gl.bindTexture(gl.TEXTURE_2D,e.texture);gl.bindBuffer(gl.ARRAY_BUFFER,e.buffer);let p=gl.getAttribLocation(imagery,'pos'),t=gl.getAttribLocation(imagery,'uv');gl.enableVertexAttribArray(p);gl.enableVertexAttribArray(t);gl.vertexAttribPointer(p,3,gl.FLOAT,false,20,0);gl.vertexAttribPointer(t,2,gl.FLOAT,false,20,12);gl.drawArrays(gl.TRIANGLES,0,e.count);gl.disableVertexAttribArray(p);gl.disableVertexAttribArray(t)}gl.disable(gl.POLYGON_OFFSET_FILL)}
- let source=ready.some(e=>e.id==='USGS')?'USGS aerial imagery':ready.length?'Sentinel-2 / EOX satellite':'Imagery loading · procedural fallback';if(entries.length&&entries.every(e=>e.status==='error'))source='Imagery unavailable · procedural fallback';if(source!==imageryStatus){imageryStatus=source;let el=document.getElementById('imageryCredit');if(el)el.textContent=source+' · OurAirports · Mapzen elevation'}
+ let source=ready.some(e=>e.id==='IGN')?'IGN Géoplateforme · EOX':ready.some(e=>e.id==='USGS')?'USGS aerial imagery':ready.length?'Sentinel-2 / EOX satellite':'Imagery loading · procedural fallback';if(entries.length&&entries.every(e=>e.status==='error'))source='Imagery unavailable · procedural fallback';if(source!==imageryStatus){imageryStatus=source;let el=document.getElementById('imageryCredit');if(el)el.textContent=source+' · OurAirports · Mapzen elevation'}
  }
  function buildTerrain(s,route,terrain){
  let cell=s.alt>14000?3000:s.alt>5000?2200:1250,ix=Math.floor(s.x/cell),iz=Math.floor(s.z/cell),key=[cell,ix,iz,route.x,route.z,demVersion].join(':');if(key===terrainKey)return;terrainKey=key;const mesh=new Mesh(),range=39;
@@ -439,6 +450,78 @@ function monument(m,kind,x,y,z,h,code){
  }
  for(let j=0;j<4;j++)box(0,300+j*130,side*1350,130,20,30,rust)
  }
+ }else if(kind==='iron'&&code==='CDG'){
+ const bronze=[.31,.214,.166],lit=[.56,.399,.259],deep=[.17,.123,.107]
+ const profile=[[0,176,27],[53,156,24],[115,133,22],[187,108,19],[238,91,16],[303,75,14],[377,63,11],[432,53,10],[493,44,9],[559,36,8],[636,29,7],[717,23,6],[810,19,5],[906,17,5]]
+ const pt=(a,b,c)=>[a*.731-b*.682,c,a*.682+b*.731]
+ function beam(A,B,r,col=bronze){rod(A,B,r,r,col,4)}
+ function deck(y0,r,t,col){
+ let corners=[[-1,-1],[1,-1],[1,1],[-1,1]]
+ for(let i=0;i<4;i++){
+ const [u,w]=corners[i],[p,q]=corners[(i+1)%4]
+ let A=pt(u*r,w*r,y0),B=pt(p*r,q*r,y0),C=pt(p*r,q*r,y0+t),D=pt(u*r,w*r,y0+t)
+ const add=v=>[v[0]+x,v[1]+y,v[2]+z]
+ m.quad(add(A),add(B),add(C),add(D),col,2)
+ m.tri(add(C),add(D),[x,y+y0+t,z],col,2,[0,1,0])
+ beam(C,D,2.2,lit)
+ for(let j=0;j<16;j++){
+ let f=j/16,u=A[0]*(1-f)+B[0]*f,w=A[2]*(1-f)+B[2]*f
+ ball(u,y0+t*.62,w,1.4,1.4,1.4,[1,.74,.34],9)
+ }
+ }
+ }
+ for(let i of [-1,1])for(let j of [-1,1]){
+ for(let n=1;n<profile.length;n++){
+ let [a,r,w]=profile[n-1],[b,R,W]=profile[n]
+ const p=(u,v)=>pt(i*r+w*u,j*r+w*v,a),q=(u,v)=>pt(i*R+W*u,j*R+W*v,b)
+ for(let k of [-1,1]){
+ beam(p(k,j),q(k,j),n<7?3.9:2.2,k===1?lit:bronze)
+ beam(p(i,k),q(i,k),n<7?3.2:1.9,bronze)
+ beam(p(k,j),q(-k,j),n<7?1.8:1.15,deep)
+ beam(p(i,k),q(i,-k),n<7?1.8:1.15,bronze)
+ }
+ beam(p(-1,j),p(1,j),2.2);beam(p(i,-1),p(i,1),2.2)
+ if(n>=7){
+ beam(p(i,j),pt(-i*R,j*R,b),2.3)
+ beam(p(i,j),pt(i*R,-j*R,b),2.3)
+ beam(p(i,j),pt(-i*r,j*r,a),2.2)
+ }
+ }
+ for(let axis of [0,1]){
+ let prev
+ for(let n=0;n<=16;n++){
+ let a=n*Math.PI/32,off=i*125*cos(a),t=76+88*sin(a),P=axis?pt(j*(145-32*sin(a)),off,t):pt(off,j*(145-32*sin(a)),t)
+ if(prev)beam(prev,P,4,lit)
+ if(n%2===0)beam(P,axis?pt(j*108,off,187):pt(off,j*108,187),1.6)
+ prev=P
+ }
+ }
+ }
+ deck(178,132,15,bronze);deck(195,121,5,deep);deck(372,80,13,bronze);deck(388,70,6,lit);deck(899,39,18,bronze);deck(921,32,12,deep)
+ pole(933,974,21,13,bronze);pole(974,1034,8,4,silver);pole(1034,h,3,2,rust);ball(0,h,0,4,4,4,[1,.14,.045],9)
+ }else if(kind==='louvre'){
+ let V=[x,y+h,z]
+ for(let a of [-1,1])for(let b of [-1,1]){
+ let A=[x+a*81,y,z+b*81],B=[x+a*81,y,z-b*81]
+ for(let k=0;k<2;k++){
+ if(k){if(a===1)continue;B=[x+81,y,z+b*81]}
+ else if(b===1)continue
+ m.tri(A,B,V,[.38,.61,.69],2)
+ for(let j=0;j<9;j++){
+ let f=j/9
+ rod(A.map((v,n)=>(v*(1-f)+B[n]*f)-[x,y,z][n]),[0,h,0],.55,.55,silver,4)
+ }
+ }
+ }
+ }else if(kind==='cathedral'){
+ box(50,0,0,390,105,142,stone,3)
+ for(let b of [-1,1]){
+ box(-135,0,54*b,69,219,58,stone,3)
+ box(-135,219,54*b,74,7,63,silver)
+ for(let j=0;j<10;j++)box(-90+34*j,0,80*b,10,88,23,stone)
+ }
+ for(let j=0;j<8;j++)box(55,105+j*7,0,370,7,123-j*15,slate)
+ pole(156,h,14,1,slate)
  }else if(kind==='iron'){
  let col=code==='HND'?rust:[.38,.28,.21]
  for(let i of [-1,1])for(let j of [-1,1]){
@@ -480,6 +563,62 @@ function monument(m,kind,x,y,z,h,code){
  }).catch(()=>{})
  return []
  }
+ function paris(m,route,x,y,z,short){
+ const place=(a,b,t)=>[x+.731*a+.682*b,y+t,z+.682*a-.731*b]
+ const stone=[.76,.696,.588],iron=[.27,.305,.35],grass=[.235,.41,.18],path=[.78,.712,.564]
+ function rect(a,b,w,d,t,col,mat=2){
+ m.quad(place(a,b,t),place(a+w,b,t),place(a+w,b+d,t),place(a,b+d,t),col,mat,[0,1,0])
+ }
+ function block(a,b,w,d,h,col){
+ let p=(i,t)=>place(a+(i===1||i===2?w:0),b+(i>=2?d:0),t)
+ for(let i=0;i<4;i++){let j=(i+1)%4;m.quad(p(i,-3),p(j,-3),p(j,h),p(i,h),col,3)}
+ let ridge1=place(a+w*.5,b+18,h+13),ridge2=place(a+w*.5,b+d-18,h+13)
+ m.quad(p(0,h),p(3,h),ridge2,ridge1,iron,2)
+ m.quad(p(1,h),ridge1,ridge2,p(2,h),[.41,.444,.48],2)
+ m.tri(p(0,h),p(1,h),ridge1,iron,2);m.tri(p(2,h),p(3,h),ridge2,iron,2)
+ rect(a+5,b+d,w,h*.43,3,[.24,.24,.22])
+ }
+ const l=short?1720:3100
+ if(short){
+ rect(-2010,-1160,4020,635,3,[.075,.258,.342],10)
+ rect(-2010,-525,4020,42,4,stone)
+ rect(-2010,-1200,4020,40,4,stone)
+ }
+ rect(-68,-1300,136,888,18,[.38,.399,.396]);rect(-73,-1300,9,888,21,stone);rect(64,-1300,9,888,21,stone)
+ for(let k=0;k<5;k++)rect(-1,-1290+k*174,2,100,19,path)
+ rect(-305,212,610,l-212,3,path)
+ for(let b=250;b<l-242;b+=285)rect(-234,b,468,249,3.8,grass)
+ for(let side of [-1,1]){
+ for(let j=0;j<2;j++)for(let b=241;b<l;b+=68){
+ let p=place(side*(284+75*j),b,23)
+ m.ellipsoid(...p,21,26+9*random(b,j),22,[.096,.235+random(b,side)*.15,.089],4,7,5)
+ }
+ for(let i=0;i<5;i++){
+ let a=side*(696+i*284)
+ if(short&&i>=3)continue
+ rect(a-22,-402,44,l+402,3.5,[.26,.265,.26],1)
+ for(let j=-1;j<Math.floor(l/350);j++){
+ let [x,y,z]=place(a,j*350,3.6)
+ streets.push({x,z,y,dx:.682,dz:-.731,id:streets.length})
+ }
+ }
+ for(let i=0;i<5;i++)for(let j=0;j<9;j++){
+ let a=side*(554+i*284),b=-403+j*403
+ if(short&&(b>l||Math.hypot(a,b)>1930))continue
+ let [xx,,zz]=place(a,b,0)
+ if(route.runways.some(r=>window.SkylineGeo.contains(r,xx,zz,360)))continue
+ let H=48+random(i+18,j+side)*42
+ for(let k of [-1,1])block(a+70*k-34,b,68,302,H+6*k,stone)
+ block(a-37,b,74,73,H+3,[.67,.59,.49])
+ block(a-37,b+239,74,63,H,[.79,.74,.66])
+ }
+ }
+ for(let i=0;i<4;i++){
+ let A=place(-140+i*84,0,4.4),B=place(-118+i*84,0,4.4)
+ let end=[x-1090,y+4.4,z-752]
+ m.tri(A,B,end,[.14,.15,.14],2,[0,1,0])
+ }
+ }
  function downtown(m,route,terrain,end,v,code){
  const [lat,lon,name,kind,height]=centers[code],geo=window.SkylineGeo,a=v.heading*R
  const point=(lat,lon)=>geo.project(lat,lon,route.a)
@@ -488,6 +627,12 @@ function monument(m,kind,x,y,z,h,code){
  let [cx,cz]=short?place(side*Math.min(5400,short.length*.26),side*2860):[rx,rz]
  let base=short?short.base:terrain(cx,cz)
  let spots=[[cx,cz,name,kind,height]]
+ if(code==='CDG'){
+ paris(m,route,cx,base,cz,short)
+ for(let [lat,lon,title,type,t,f,b] of [[48.8738,2.295,'Arc de Triomphe','gate',164,2200,2170],[48.86061,2.33764,'Louvre Pyramid','louvre',71,7850,2350],[48.853,2.3499,'Notre-Dame de Paris','cathedral',315,9000,3400]]){
+ spots.push([...(short?place(side*f,side*b):point(lat,lon)),title,type,t])
+ }
+ }
  if(code==='JFK'){
  const liberty=short?place(side*2420,side*1180):point(40.6892,-74.0445)
  spots.push([...liberty,'Statue of Liberty','liberty',short?532:305])
@@ -508,6 +653,7 @@ function monument(m,kind,x,y,z,h,code){
  for(let obj of data){
  let pts=obj.geometry.map(p=>{let [x,z]=point(p.lat,p.lon);return [cx+(x-rx)*scale,cz+(z-rz)*scale]})
  let sx=pts.reduce((a,b)=>a+b[0],0)/pts.length,sz=pts.reduce((a,b)=>a+b[1],0)/pts.length
+ if(code==="CDG"&&Math.hypot(sx-cx,sz-cz)<1800)continue
  if(route.runways.some(r=>geo.contains(r,sx,sz,300)))continue
  let floor=short?base:terrain(sx,sz),tag=obj.tags
  if(tag.highway){
@@ -542,6 +688,7 @@ function monument(m,kind,x,y,z,h,code){
  if(!v)continue
  let code=(end?route.b:route.a)[0],seed=Array.from(code).reduce((n,c)=>n*31+c.charCodeAt(0),0),a=v.heading*R
  let hub=downtown(m,route,terrain,end,v,code)
+ if(code==='CDG')continue
  let peak=({JFK:1460,BOS:720,HKG:1520,DXB:2130,LAX:1020,HND:1150,SFO:980,CDG:630})[code]||620+random(seed,3)*480
  for(let district=0;district<2;district++){
  const side=(end?-1:1)*(district?-1:1),along=route.short?(end?-1:1)*route.short.length*(district?.35:.23):4900
@@ -593,8 +740,9 @@ function monument(m,kind,x,y,z,h,code){
  let sign=id%2?1:-1,dist=((tick/12*(31+id%13)+id*197)%350)
  if(sign<0)dist=350-dist
  let px=x+dx*dist+dz*sign*7,pz=z+dz*dist-dx*sign*7
- cars.box(px-4-dx*5,y+.4,pz-4-dz*5,8+dx*10,4,8+dz*10,colors[id%5],2)
- cars.box(px-3-dx*2,y+4.4,pz-3-dz*2,6+dx*4,2.8,6+dz*4,[.14,.24,.3],2)
+ let alongZ=Math.abs(dz)
+ cars.box(px-4-dx*5,y+.4,pz-4-alongZ*5,8+dx*10,4,8+alongZ*10,colors[id%5],2)
+ cars.box(px-3-dx*2,y+4.4,pz-3-alongZ*2,6+dx*4,2.8,6+alongZ*4,[.14,.24,.3],2)
  cars.box(px+dx*sign*9-1,y+2,pz+dz*sign*9-1,2,1.5,2,[1,.93,.7],9)
  }
  upload('cars',cars)
@@ -783,7 +931,7 @@ function monument(m,kind,x,y,z,h,code){
  lastDraw=stamp
  const w=canvas.clientWidth,h=canvas.clientHeight,d=Math.min(window.devicePixelRatio||1,1.6,Math.max(1,1700/w))*resolution;if(w<3||h<3)return;if(canvas.width!==Math.round(w*d)||canvas.height!==Math.round(h*d)){canvas.width=Math.round(w*d);canvas.height=Math.round(h*d)}gl.viewport(0,0,canvas.width,canvas.height);
  if(window.SkylineGeo&&!route.short){let loc=window.SkylineGeo.unproject(s.x,s.z,route.a);window.SkylineGeo.updateElevation(...loc);let ver=window.SkylineGeo.elevationRevision();if(ver!==null&&ver!==demVersion){demVersion=ver;for(let e of tileCache.values()){if(e.buffer)gl.deleteBuffer(e.buffer);imageryMesh(e,route,terrain)}}}let a=s.hdg*R,b=s.pitch*R,c=s.roll*R,external=camera===1,eye=[s.x,s.alt+5,s.z];
- if(external){let len=fleet[type]?.[0]||(type==='jet'?103:type==='twin'?72:28),dist=len*1.37;a+=s.orbit||0;b=-(s.tilt||.24);eye=[s.x-sin(a)*dist*cos(b),s.alt+len*.025-dist*sin(b),s.z-cos(a)*dist*cos(b)];c*=.16}
+ if(external){let len=fleet[type]?.[0]||(type==='jet'?103:type==='twin'?72:28),dist=len*(s.scenic?2.65:1.37);a+=s.orbit||0;b=-(s.tilt||.24);eye=[s.x-sin(a)*dist*cos(b),s.alt+len*.025-dist*sin(b),s.z-cos(a)*dist*cos(b)];c*=.16}
  let forward=[sin(a)*cos(b),sin(b),cos(a)*cos(b)],right0=[cos(a),0,-sin(a)],up0=[-sin(a)*sin(b),cos(b),-cos(a)*sin(b)];
  let right=right0.map((v,i)=>v*cos(c)-up0[i]*sin(c)),up=up0.map((v,i)=>v*cos(c)+right0[i]*sin(c));
  let yaw=s.lookX||0,pitch=s.lookY??-.16,headF=[sin(yaw)*cos(pitch),sin(pitch),cos(yaw)*cos(pitch)],headR=[cos(yaw),0,-sin(yaw)],headU=[-sin(yaw)*sin(pitch),cos(pitch),-cos(yaw)*sin(pitch)]
@@ -792,12 +940,12 @@ function monument(m,kind,x,y,z,h,code){
  forward=rotate(headF);right=rotate(headR);up=rotate(headU)
  }
  let night=s.weather==='night'?1:0,storm=s.weather==='rain'?1:s.weather==='fog'?.78:s.weather==='crosswind'?.20:0,visibility=s.weather==='fog'?6500:s.weather==='rain'?22000:night?42000:68000,cloud=s.weather==='rain'?.95:s.weather==='fog'?.94:s.weather==='crosswind'?.68:.43;
- let horizon=night?[.13,.17,.25]:storm>.6?[.55,.61,.65]:[.86,.88,.88],zenith=night?[.012,.024,.064]:storm>.6?[.26,.34,.43]:[.055,.26,.52],sun=night?[.20,.55,.81]:[.74,.42,.525],focal=1.54,aspect=canvas.width/canvas.height;
+ let horizon=night?[.13,.17,.25]:storm>.6?[.55,.61,.65]:[.95,.89,.81],zenith=night?[.012,.024,.064]:storm>.6?[.26,.34,.43]:[.055,.26,.52],sun=night?[.20,.55,.81]:[.74,.42,.525],focal=1.54,aspect=canvas.width/canvas.height;
  gl.disable(gl.DEPTH_TEST);gl.disable(gl.BLEND);gl.clearColor(...horizon,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
  gl.useProgram(sky);for(let [n,v] of Object.entries({right,up,forward,sun,horizon,zenith,eye}))vec(sky,n,v);for(let [n,v] of Object.entries({time:s.time,aspect,focal,cloud,night,storm}))f(sky,n,v);gl.bindBuffer(gl.ARRAY_BUFFER,buffers.sky);let loc=gl.getAttribLocation(sky,'p');gl.enableVertexAttribArray(loc);gl.vertexAttribPointer(loc,2,gl.FLOAT,false,8,0);gl.drawArrays(gl.TRIANGLE_STRIP,0,4);gl.disableVertexAttribArray(loc);
  let size=fleet[type]||({jet:[103,91],twin:[72,76],trainer:[28,36]})[type],height=s.alt-terrain(s.x,s.z),shadowPos=[s.x-height*.85,s.z-height*.63,external&&height<260?size[0]:.001],shadowAxis=[sin(s.hdg*R),cos(s.hdg*R),external&&height<260?size[1]:.001]
- gl.clear(gl.DEPTH_BUFFER_BIT);gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);gl.useProgram(world);for(let [n,v] of Object.entries({eye,right,up,forward,sun,shadowPos,shadowAxis,fog:horizon}))vec(world,n,v);for(let [n,v] of Object.entries({aspect,focal,visibility,ambient:night?.23:storm>.5?.59:.65,night}))f(world,n,v);
- buildTerrain(s,route,terrain);buildAirports(route,terrain,s);draw('terrain');if(window.SkylineGeo){drawImagery(s,route,terrain,{eye,right,up,forward,shadowPos,shadowAxis,fog:horizon},{aspect,focal,visibility,night,storm});gl.useProgram(world);for(let [n,v] of Object.entries({eye,right,up,forward,sun,shadowPos,shadowAxis,fog:horizon}))vec(world,n,v);for(let [n,v] of Object.entries({aspect,focal,visibility,ambient:night?.23:storm>.5?.59:.65,night,lightsOn:s.lights?1:0}))f(world,n,v)}draw('airport');
+ gl.clear(gl.DEPTH_BUFFER_BIT);gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);gl.useProgram(world);for(let [n,v] of Object.entries({eye,right,up,forward,sun,shadowPos,shadowAxis,fog:horizon}))vec(world,n,v);for(let [n,v] of Object.entries({aspect,focal,visibility,ambient:night?.23:storm>.5?.59:.54,night}))f(world,n,v);
+ buildTerrain(s,route,terrain);buildAirports(route,terrain,s);draw('terrain');if(window.SkylineGeo){drawImagery(s,route,terrain,{eye,right,up,forward,shadowPos,shadowAxis,fog:horizon},{aspect,focal,visibility,night,storm});gl.useProgram(world);for(let [n,v] of Object.entries({eye,right,up,forward,sun,shadowPos,shadowAxis,fog:horizon}))vec(world,n,v);for(let [n,v] of Object.entries({aspect,focal,visibility,ambient:night?.23:storm>.5?.59:.54,night,lightsOn:s.lights?1:0}))f(world,n,v)}draw('airport');
  if(route.runways?.length){cityBlocks(route,terrain);draw('city');drive(s)}
  if(external){buildPlane(s,type);draw('plane')}
  gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE);gl.depthMask(false);draw('lights',gl.POINTS);gl.depthMask(true);gl.disable(gl.BLEND);
