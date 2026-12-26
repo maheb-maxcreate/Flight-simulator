@@ -34,6 +34,16 @@ varying vec3 color;
 varying float material;
 varying float depth;
 uniform vec3 sun;
+uniform vec3 shadowPos;
+uniform vec3 shadowAxis;
+float shade(vec2 p){
+ vec2 q=p-shadowPos.xy;
+ float x=abs(dot(q,vec2(shadowAxis.y,-shadowAxis.x))),z=dot(q,shadowAxis.xy);
+ float span=shadowAxis.z,len=shadowPos.z;
+ float d=min(length(vec2(x/(len*.073),z/(len*.51))),max(x/(span*.5),abs(z+x*.22)/(len*.106)));
+ d=min(d,max(x/(span*.24),abs(z+len*.41)/(len*.05)));
+ return 1.-.48*(1.-smoothstep(.72,1.08,d));
+}
 uniform vec3 fog;
 uniform float ambient;
 uniform float visibility;
@@ -44,7 +54,7 @@ uniform vec3 forward;
 float h(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
 float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y);}
 void main(){
- if(material>5.5){vec2 d=gl_PointCoord-0.5;float r=length(d)*2.0;if(r>1.0)discard;float a=(1.0-r)*(1.0-r);gl_FragColor=vec4(mix(vec3(1.0,.015,.045),vec3(1.0,.37,.40),pow(1.0-r,6.0)),a);return;}
+ if(material>5.5&&material<6.5){vec2 d=gl_PointCoord-0.5;float r=length(d)*2.0;if(r>1.0)discard;float a=(1.0-r)*(1.0-r);gl_FragColor=vec4(mix(vec3(1.0,.015,.045),vec3(1.0,.37,.40),pow(1.0-r,6.0)),a);return;}
  vec3 c=color;
  float s=max(dot(normalize(vn),sun),0.0);
  if(material<.5){
@@ -71,9 +81,17 @@ void main(){
  }else if(material>3.5&&material<4.5){c*=.75+n(vpos.xz*.06)*.4;}
  float light=ambient+s*(1.0-ambient)*.96;
  c*=light;
+ if(material>6.5){
+ vec3 N=normalize(vn),V=normalize(eye-vpos);
+ if(dot(N,V)<0.)N=-N;
+ float gloss=pow(max(0.,dot(N,normalize(sun+V))),36.);
+ float edge=pow(1.-clamp(dot(N,V),0.,1.),3.);
+ c=color*(.36+.56*max(dot(N,sun),0.)+.18*N.y)+vec3(.96,.86,.73)*gloss*.53+vec3(.21,.32,.45)*edge;
+ c*=mix(1.,.34,night);
+ }
  if(night>.5&&lightsOn>.5){vec3 d=vpos-eye;float beam=pow(max(0.,dot(normalize(d),normalize(forward+vec3(0.,-.14,0.)))),36.)*exp(-length(d)/1100.);c+=vec3(.52,.48,.37)*beam;}
  if(material>2.5&&material<3.5&&night>.5)c+=color*.06;
- float f=1.0-exp(-max(depth,0.0)/visibility);
+ if(material<2.5||abs(material-5.)<.1)c*=shade(vpos.xz);float f=1.0-exp(-max(depth,0.0)/visibility);
  gl_FragColor=vec4(mix(c,fog,clamp(f,0.,1.)),1.0);
 }`;
 const imageVert=`
@@ -86,19 +104,32 @@ uniform vec3 forward;
 uniform float aspect;
 uniform float focal;
 varying vec2 tex;
+varying vec2 ground;
 varying float depth;
-void main(){vec3 d=pos-eye;float z=dot(d,forward);gl_Position=vec4(dot(d,right)*focal/aspect,dot(d,up)*focal,z*1.00002-4.0,z);tex=uv;depth=z;}
+void main(){vec3 d=pos-eye;float z=dot(d,forward);gl_Position=vec4(dot(d,right)*focal/aspect,dot(d,up)*focal,z*1.00002-4.0,z);ground=pos.xz;tex=uv;depth=z;}
 `;
 const imageFrag=`
 precision highp float;
 uniform sampler2D tile;
+uniform vec3 shadowPos;
+uniform vec3 shadowAxis;
+float shade(vec2 p){
+ vec2 q=p-shadowPos.xy;
+ float x=abs(dot(q,vec2(shadowAxis.y,-shadowAxis.x))),z=dot(q,shadowAxis.xy);
+ float span=shadowAxis.z,len=shadowPos.z;
+ float d=min(length(vec2(x/(len*.073),z/(len*.51))),max(x/(span*.5),abs(z+x*.22)/(len*.106)));
+ d=min(d,max(x/(span*.24),abs(z+len*.41)/(len*.05)));
+ return 1.-.48*(1.-smoothstep(.72,1.08,d));
+}
 uniform vec3 fog;
 uniform float visibility;
 uniform float night;
 uniform float storm;
 varying vec2 tex;
+varying vec2 ground;
 varying float depth;
-void main(){vec3 rgb=texture2D(tile,tex).rgb;float lum=dot(rgb,vec3(.2126,.7152,.0722));rgb=mix(vec3(lum),rgb,1.09);rgb=clamp((rgb-.32)*1.08+.33,0.,1.);rgb*=mix(vec3(1.03,1.,.96),vec3(.15,.21,.30),night);rgb*=1.-storm*.23;float fogAmount=1.-exp(-max(depth,0.)/visibility);gl_FragColor=vec4(mix(rgb,fog,fogAmount),1.);}
+uniform vec3 splitLine;
+void main(){if(dot(vec3(ground,1.),splitLine)<0.)discard;vec3 rgb=texture2D(tile,tex).rgb;float lum=dot(rgb,vec3(.2126,.7152,.0722));rgb=mix(vec3(lum),rgb,1.09);rgb=clamp((rgb-.32)*1.08+.33,0.,1.);rgb*=mix(vec3(1.03,1.,.96),vec3(.15,.21,.30),night);rgb*=(1.-storm*.23)*shade(ground);float fogAmount=1.-exp(-max(depth,0.)/visibility);gl_FragColor=vec4(mix(rgb,fog,fogAmount),1.);}
 `;
 const skyvert=`attribute vec2 p;varying vec2 uv;void main(){uv=p;gl_Position=vec4(p,0.99999,1.);}`;
 const skyfrag=`
@@ -161,6 +192,16 @@ function planeGeometry(mesh,type){
  mesh.ellipsoid(0,ht*(jumbo?1.12:.75),len*.27,body*.84,ht*.38,len*.10,[.09,.18,.25],2,20,8);
  for(let side of [-1,1]){
  const root=[side*body,0,len*.13],tr=[side*span*.5,1.2,len*(fighter?-.17:cargo?.08:-.04)],te=[side*span*.5,1.2,len*(fighter?-.28:cargo?-.04:-.12)],re=[side*body,0,-len*.18];
+ const lower=p=>[p[0],p[1]-.35,p[2]]
+ mesh.quad(root,lower(root),lower(tr),tr,paint,2)
+ mesh.quad(tr,lower(tr),lower(te),te,accent,2)
+ mesh.quad(te,lower(te),lower(re),re,accent,2)
+ mesh.ellipsoid(side*span*.495,1.25,(tr[2]+te[2])*.5,body*.085,body*.085,body*.22,side<0?[1,.04,.02]:[.04,.94,.5],2,8,5)
+ const stripe=[.05,.36,.64]
+ if(!fighter&&!cargo)for(let j=-8;j<8;j++){
+ let at=(i,y)=>[side*body*Math.sqrt(Math.max(0,1-(i*.05/.51)**2-y*y))*1.02,ht*y,len*i*.05]
+ mesh.quad(at(j,-.16),at(j+1,-.16),at(j+1,-.27),at(j,-.27),stripe,2)
+ }
  mesh.quad(root,tr,te,re,paint,2,[0,1,0]);mesh.quad([root[0],-.35,root[2]],[re[0],-.35,re[2]], [te[0],.85,te[2]],[tr[0],.85,tr[2]],[.42,.48,.50],2,[0,-1,0]);mesh.quad(root,re,[re[0],-.35,re[2]],[root[0],-.35,root[2]],[.55,.59,.61],2);
  mesh.quad([side*body,ht*.35,-len*.35],[side*span*.25,ht*.50,-len*.42],[side*span*.25,ht*.50,-len*.47],[side*body,ht*.35,-len*.48],[.70,.75,.78],2,[0,1,0]);
  if(kind!=='trainer'){
@@ -178,7 +219,12 @@ function planeGeometry(mesh,type){
  mesh.quad([x,ht*.5,-len*.23],[t,ht*2.6,-len*.40],[t,ht*2.6,-len*.47],[x,0,-len*.49],accent,2,[1,0,0])
  }
  }
- if(kind==='trainer'){mesh.ellipsoid(0,0,len*.53,body*.7,body*.7,1.2,[.22,.27,.31],2);mesh.quad([-span*.13,0,len*.56],[span*.13,0,len*.56],[span*.13,.31,len*.56],[-span*.13,.31,len*.56],[.19,.21,.22],2,[0,0,1])}
+ if(kind==='trainer'){
+ for(let side of [-1,1]){
+ mesh.quad([side*1.55,-1,1],[side*10,0.68,1],[side*10,.68,.6],[side*1.55,-1,.6],accent,2)
+ mesh.ellipsoid(side*1.98,.78,2,.26,.67,2.55,[.04,.16,.24],2,16,8)
+ }
+ mesh.ellipsoid(0,0,len*.53,body*.7,body*.7,1.2,[.22,.27,.31],2);mesh.quad([-span*.13,0,len*.56],[span*.13,0,len*.56],[span*.13,.31,len*.56],[-span*.13,.31,len*.56],[.19,.21,.22],2,[0,0,1])}
  return {len,body,span};
 }
 function airportMesh(mesh,lights,ax,az,bearing,seed){
@@ -216,18 +262,24 @@ function create(canvas){
  function upload(name,m){gl.bindBuffer(gl.ARRAY_BUFFER,buffers[name]);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(m.v),gl.DYNAMIC_DRAW);counts[name]=m.v.length/10;}
  function draw(name,mode=gl.TRIANGLES){gl.bindBuffer(gl.ARRAY_BUFFER,buffers[name]);for(let [n,size,off] of [['pos',3,0],['norm',3,12],['rgb',3,24],['mat',1,36]]){let loc=gl.getAttribLocation(world,n);gl.enableVertexAttribArray(loc);gl.vertexAttribPointer(loc,size,gl.FLOAT,false,40,off)}gl.drawArrays(mode,0,counts[name]||0)}
  function disposeTile(v){if(v.buffer)gl.deleteBuffer(v.buffer);if(v.texture)gl.deleteTexture(v.texture)}
- function imageryMesh(entry,route,terrain){let geo=window.SkylineGeo,out=[],n=entry.zoom<11?30:entry.zoom<14?18:8,lift=entry.zoom*.13;function point(u,v){let [lat,lon]=geo.tileGeo(entry.rawX+u,entry.y+v,entry.zoom),p=geo.project(lat,lon,route.a);return[p[0],terrain(p[0],p[1])+lift-2,p[1],u,v]}const grid=Array.from({length:n+1},(_,i)=>Array.from({length:n+1},(_,j)=>point(i/n,j/n)));for(let i=0;i<n;i++)for(let j=0;j<n;j++){let a=grid[i][j],b=grid[i+1][j],c=grid[i+1][j+1],d=grid[i][j+1];out.push(...a,...c,...b,...a,...d,...c)}entry.buffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,entry.buffer);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(out),gl.STATIC_DRAW);entry.count=out.length/5}
+ function imageryMesh(entry,route,terrain){let geo=window.SkylineGeo,out=[],n=entry.zoom<11?30:entry.zoom<14?18:8,lift=entry.zoom*.13;function point(u,v){let [lat,lon]=geo.tileGeo(entry.rawX+u,entry.y+v,entry.zoom),p=geo.project(lat,lon,route.a);if(entry.arrival)p=route.short.toLocal(...p);return[p[0],terrain(p[0],p[1])+lift-2,p[1],u,v]}const grid=Array.from({length:n+1},(_,i)=>Array.from({length:n+1},(_,j)=>point(i/n,j/n)));for(let i=0;i<n;i++)for(let j=0;j<n;j++){let a=grid[i][j],b=grid[i+1][j],c=grid[i+1][j+1],d=grid[i][j+1];out.push(...a,...c,...b,...a,...d,...c)}entry.buffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,entry.buffer);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(out),gl.STATIC_DRAW);entry.count=out.length/5}
  function pumpTiles(){while(activeLoads<4&&tileQueue.length){let e=tileQueue.shift();if(e.generation!==tileGeneration||e.status!=='queued')continue;e.status='loading';activeLoads++;let im=new Image();im.crossOrigin='anonymous';im.onload=()=>{activeLoads--;if(e.generation===tileGeneration){try{e.texture=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,e.texture);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,im);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);if((im.width&(im.width-1))===0&&(im.height&(im.height-1))===0){gl.generateMipmap(gl.TEXTURE_2D);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);if(aniso)gl.texParameterf(gl.TEXTURE_2D,aniso.TEXTURE_MAX_ANISOTROPY_EXT,filterLevel)}e.status='ready'}catch(err){e.status='error'}}pumpTiles()};im.onerror=()=>{activeLoads--;e.status='error';pumpTiles()};im.src=e.url}}
  function updateTiles(s,route,terrain){
- let geo=window.SkylineGeo;if(!geo)return [];let id=route.a[0]+'-'+route.b[0];if(imageryRoute!==id){for(let v of tileCache.values())disposeTile(v);tileCache.clear();tileQueue=[];tileGeneration++;imageryRoute=id;lastImageryKey=''}
- let [lat,lon]=geo.unproject(s.x,s.z,route.a),us=lat>=24&&lat<=50&&lon>=-125&&lon<=-66,agl=Math.max(0,s.alt-terrain(s.x,s.z)),top=us?16:14,levels=agl>16000?[9,11,13]:agl>6500?[10,12,14]:agl>2500?[10,13,Math.min(15,top)]:[10,13,top];if(!us)levels=levels.map(x=>Math.min(14,x));
- let key=levels.join(",")+":"+levels.map(z=>geo.mercator(lat,lon,z).map(Math.floor).join(',')).join(':')+':'+id;
+ let geo=window.SkylineGeo;if(!geo)return [];let id=route.a[0]+'-'+route.b[0]+':'+(route.short?.length||0);if(imageryRoute!==id){for(let v of tileCache.values())disposeTile(v);tileCache.clear();tileQueue=[];tileGeneration++;imageryRoute=id;lastImageryKey=''}
+ let zones=route.short?[false,true]:[false]
+ let sets=zones.map(arrival=>{
+ let pos=arrival?route.short.toReal(s.x,s.z):[s.x,s.z]
+ let [lat,lon]=geo.unproject(...pos,route.a),us=lat>=24&&lat<=50&&lon>=-125&&lon<=-66,agl=Math.max(0,s.alt-terrain(s.x,s.z)),top=us?16:14,levels=agl>16000?[9,11,13]:agl>6500?[10,12,14]:agl>2500?[10,13,Math.min(15,top)]:[10,13,top];if(!us)levels=levels.map(x=>Math.min(14,x));
+ let far=route.short&&arrival!==route.short.arrival(s.x,s.z)
+ if(far)levels=[10,13]
+ return {arrival,lat,lon,levels,far}})
+ let key=sets.map(({levels,lat,lon})=>levels.join(",")+":"+levels.map(z=>geo.mercator(lat,lon,z).map(Math.floor).join(',')).join(':')).join('|')+':'+id;
  if(key===lastImageryKey)return lastTileSet;lastImageryKey=key;const needed=[];
- for(let z of [...new Set(levels)]){let [px,py]=geo.mercator(lat,lon,z),cx=Math.floor(px),cy=Math.floor(py),n=2**z,r=z===levels.at(-1)||z===13?2:1;
- for(let dy=-r;dy<=r;dy++)for(let dx=-r;dx<=r;dx++){let rawX=cx+dx,y=cy+dy,x=((rawX%n)+n)%n;if(y<0||y>=n)continue;let loc=geo.tileGeo(x+.5,y+.5,z),src=geo.tileSource(loc[0],loc[1],z,x,y);if(src.id==='SENTINEL'&&z>14)continue;let k=src.id+':'+z+':'+rawX+':'+y,entry=tileCache.get(k);if(!entry){entry={...src,key:k,zoom:z,rawX,y,status:'queued',generation:tileGeneration};imageryMesh(entry,route,terrain);tileCache.set(k,entry);tileQueue.push(entry)}entry.priority=Math.hypot(dx+.5+cx-px-.75*sin(s.hdg*R),dy+.5+cy-py+.75*cos(s.hdg*R))+(levels.at(-1)-z)*.14;entry.used=performance.now();needed.push(entry)}}
+ for(let {arrival,lat,lon,levels,far} of sets)for(let z of [...new Set(levels)]){let [px,py]=geo.mercator(lat,lon,z),cx=Math.floor(px),cy=Math.floor(py),n=2**z,r=z===levels.at(-1)||z===13?2:1;
+ for(let dy=-r;dy<=r;dy++)for(let dx=-r;dx<=r;dx++){let rawX=cx+dx,y=cy+dy,x=((rawX%n)+n)%n;if(y<0||y>=n)continue;let loc=geo.tileGeo(x+.5,y+.5,z),src=geo.tileSource(loc[0],loc[1],z,x,y);if(src.id==='SENTINEL'&&z>14)continue;let k=arrival+':'+src.id+':'+z+':'+rawX+':'+y,entry=tileCache.get(k);if(!entry){entry={...src,arrival,key:k,zoom:z,rawX,y,status:'queued',generation:tileGeneration};imageryMesh(entry,route,terrain);tileCache.set(k,entry);tileQueue.push(entry)}entry.priority=(far?1.2:0)+Math.hypot(dx+.5+cx-px-.75*sin(s.hdg*R),dy+.5+cy-py+.75*cos(s.hdg*R))+(levels.at(-1)-z)*.14;entry.used=performance.now();needed.push(entry)}}
  let required=new Set(needed.map(v=>v.key));tileQueue=tileQueue.filter(e=>{if(required.has(e.key))return true;disposeTile(e);tileCache.delete(e.key);return false});let old=[...tileCache.values()].filter(v=>!required.has(v.key)&&v.status!=='loading').sort((a,b)=>a.used-b.used);while(tileCache.size>110&&old.length){let e=old.shift();disposeTile(e);tileCache.delete(e.key)}tileQueue.sort((a,b)=>a.priority-b.priority);pumpTiles();lastTileSet=needed;return needed
  }
- function drawImagery(s,route,terrain,uniform,scalar){let entries=updateTiles(s,route,terrain),ready=entries.filter(v=>v.status==='ready').sort((a,b)=>a.zoom-b.zoom);if(ready.length){gl.useProgram(imagery);for(let [n,v] of Object.entries(uniform))vec(imagery,n,v);for(let [n,v] of Object.entries(scalar))f(imagery,n,v);gl.uniform1i(u(imagery,'tile'),0);gl.activeTexture(gl.TEXTURE0);gl.enable(gl.POLYGON_OFFSET_FILL);for(let e of ready){gl.polygonOffset(0,-1);gl.bindTexture(gl.TEXTURE_2D,e.texture);gl.bindBuffer(gl.ARRAY_BUFFER,e.buffer);let p=gl.getAttribLocation(imagery,'pos'),t=gl.getAttribLocation(imagery,'uv');gl.enableVertexAttribArray(p);gl.enableVertexAttribArray(t);gl.vertexAttribPointer(p,3,gl.FLOAT,false,20,0);gl.vertexAttribPointer(t,2,gl.FLOAT,false,20,12);gl.drawArrays(gl.TRIANGLES,0,e.count);gl.disableVertexAttribArray(p);gl.disableVertexAttribArray(t)}gl.disable(gl.POLYGON_OFFSET_FILL)}
+ function drawImagery(s,route,terrain,uniform,scalar){let entries=updateTiles(s,route,terrain),ready=entries.filter(v=>v.status==='ready').sort((a,b)=>a.zoom-b.zoom);if(ready.length){gl.useProgram(imagery);for(let [n,v] of Object.entries(uniform))vec(imagery,n,v);for(let [n,v] of Object.entries(scalar))f(imagery,n,v);gl.uniform1i(u(imagery,'tile'),0);gl.activeTexture(gl.TEXTURE0);gl.enable(gl.POLYGON_OFFSET_FILL);for(let e of ready){let q=route.short,dir=e.arrival?1:-1;vec(imagery,'splitLine',q?[dir*q.ux,dir*q.uz,-dir*(q.ox*q.ux+q.oz*q.uz+q.length*.5)]:[0,0,1]);gl.polygonOffset(0,-1);gl.bindTexture(gl.TEXTURE_2D,e.texture);gl.bindBuffer(gl.ARRAY_BUFFER,e.buffer);let p=gl.getAttribLocation(imagery,'pos'),t=gl.getAttribLocation(imagery,'uv');gl.enableVertexAttribArray(p);gl.enableVertexAttribArray(t);gl.vertexAttribPointer(p,3,gl.FLOAT,false,20,0);gl.vertexAttribPointer(t,2,gl.FLOAT,false,20,12);gl.drawArrays(gl.TRIANGLES,0,e.count);gl.disableVertexAttribArray(p);gl.disableVertexAttribArray(t)}gl.disable(gl.POLYGON_OFFSET_FILL)}
  let source=ready.some(e=>e.id==='USGS')?'USGS aerial imagery':ready.length?'Sentinel-2 / EOX satellite':'Imagery loading · procedural fallback';if(entries.length&&entries.every(e=>e.status==='error'))source='Imagery unavailable · procedural fallback';if(source!==imageryStatus){imageryStatus=source;let el=document.getElementById('imageryCredit');if(el)el.textContent=source+' · OurAirports · Mapzen elevation'}
  }
  function buildTerrain(s,route,terrain){
@@ -238,7 +290,7 @@ function create(canvas){
  for(let [x,z,dx,dz] of [[s.x-far,s.z-far,far*2,far-near],[s.x-far,s.z+near,far*2,far-near],[s.x-far,s.z-near,far-near,near*2],[s.x+near,s.z-near,far-near,near*2]])mesh.quad([x,-20,z],[x+dx,-20,z],[x+dx,-20,z+dz],[x,-20,z+dz],[.32,.40,.28],0,[0,1,0]);
  upload('terrain',mesh)
  }
- function osmAirport(m,route,airport,layout){let geo=window.SkylineGeo,state=geo?.airportFeatures(airport);if(!state||state.status!=='ready')return;let elev=Math.max(0,layout?.selected?.elev||0);for(let e of state.features){let tag=e.tags||{},points=e.geometry.map(p=>geo.project(p.lat,p.lon,route.a));if(tag.aeroway==='taxiway'){let width=Number.parseFloat(tag.width)*3.28084||55;for(let i=0;i<points.length-1;i++){let a=points[i],b=points[i+1],dx=b[0]-a[0],dz=b[1]-a[1],len=Math.hypot(dx,dz);if(len<.1)continue;let wx=dz/len*width/2,wz=-dx/len*width/2;let p0=[a[0]+wx,elev+.45,a[1]+wz],p1=[b[0]+wx,elev+.45,b[1]+wz],p2=[b[0]-wx,elev+.45,b[1]-wz],p3=[a[0]-wx,elev+.45,a[1]-wz];m.quad(p0,p1,p2,p3,C.asphalt,1,[0,1,0]);let vx=wx/width*2,vz=wz/width*2;m.quad([a[0]+vx,elev+.68,a[1]+vz],[b[0]+vx,elev+.68,b[1]+vz],[b[0]-vx,elev+.68,b[1]-vz],[a[0]-vx,elev+.68,a[1]-vz],C.yellow,2,[0,1,0])}continue}if(tag.aeroway==='apron')continue;if(points.length<4)continue;if(Math.hypot(points[0][0]-points.at(-1)[0],points[0][1]-points.at(-1)[1])<1)points.pop();if(points.length<3)continue;let y=elev+Math.max(15,(Number.parseFloat(tag.height)||Number.parseFloat(tag['building:levels'])*3||9)*3.28084),col=tag.aeroway==='terminal'?[.56,.63,.69]:[.53,.56,.60];let area=points.reduce((sum,p,i)=>{let q=points[(i+1)%points.length];return sum+p[0]*q[1]-q[0]*p[1]},0),sign=Math.sign(area)||1,idx=points.map((_,i)=>i);let cross=(a,b,c)=>(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]);for(let i=0;i<points.length;i++){let a=points[i],b=points[(i+1)%points.length];m.quad([a[0],elev,a[1]],[b[0],elev,b[1]],[b[0],y,b[1]],[a[0],y,a[1]],col,3)}let guard=0;while(idx.length>2&&guard++<points.length*points.length){let found=false;for(let j=0;j<idx.length;j++){let a=idx[(j+idx.length-1)%idx.length],b=idx[j],c=idx[(j+1)%idx.length],A=points[a],B=points[b],C1=points[c];if(cross(A,B,C1)*sign<=0)continue;let blocked=idx.some(k=>k!==a&&k!==b&&k!==c&&cross(A,B,points[k])*sign>=0&&cross(B,C1,points[k])*sign>=0&&cross(C1,A,points[k])*sign>=0);if(blocked)continue;m.tri([A[0],y,A[1]],[B[0],y,B[1]],[C1[0],y,C1[1]],C.roof,2,[0,1,0]);idx.splice(j,1);found=true;break}if(!found)break}}}
+ function osmAirport(m,route,airport,layout){let geo=window.SkylineGeo,state=geo?.airportFeatures(airport);if(!state||state.status!=='ready')return;let elev=Math.max(0,layout?.selected?.elev||0);for(let e of state.features){let tag=e.tags||{},points=e.geometry.map(p=>{let t=geo.project(p.lat,p.lon,route.a);return route.short&&airport===route.b?route.short.toLocal(...t):t});if(tag.aeroway==='taxiway'){let width=Number.parseFloat(tag.width)*3.28084||55;for(let i=0;i<points.length-1;i++){let a=points[i],b=points[i+1],dx=b[0]-a[0],dz=b[1]-a[1],len=Math.hypot(dx,dz);if(len<.1)continue;let wx=dz/len*width/2,wz=-dx/len*width/2;let p0=[a[0]+wx,elev+.45,a[1]+wz],p1=[b[0]+wx,elev+.45,b[1]+wz],p2=[b[0]-wx,elev+.45,b[1]-wz],p3=[a[0]-wx,elev+.45,a[1]-wz];m.quad(p0,p1,p2,p3,C.asphalt,1,[0,1,0]);let vx=wx/width*2,vz=wz/width*2;m.quad([a[0]+vx,elev+.68,a[1]+vz],[b[0]+vx,elev+.68,b[1]+vz],[b[0]-vx,elev+.68,b[1]-vz],[a[0]-vx,elev+.68,a[1]-vz],C.yellow,2,[0,1,0])}continue}if(tag.aeroway==='apron')continue;if(points.length<4)continue;if(Math.hypot(points[0][0]-points.at(-1)[0],points[0][1]-points.at(-1)[1])<1)points.pop();if(points.length<3)continue;let y=elev+Math.max(15,(Number.parseFloat(tag.height)||Number.parseFloat(tag['building:levels'])*3||9)*3.28084),col=tag.aeroway==='terminal'?[.56,.63,.69]:[.53,.56,.60];let area=points.reduce((sum,p,i)=>{let q=points[(i+1)%points.length];return sum+p[0]*q[1]-q[0]*p[1]},0),sign=Math.sign(area)||1,idx=points.map((_,i)=>i);let cross=(a,b,c)=>(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]);for(let i=0;i<points.length;i++){let a=points[i],b=points[(i+1)%points.length];m.quad([a[0],elev,a[1]],[b[0],elev,b[1]],[b[0],y,b[1]],[a[0],y,a[1]],col,3)}let guard=0;while(idx.length>2&&guard++<points.length*points.length){let found=false;for(let j=0;j<idx.length;j++){let a=idx[(j+idx.length-1)%idx.length],b=idx[j],c=idx[(j+1)%idx.length],A=points[a],B=points[b],C1=points[c];if(cross(A,B,C1)*sign<=0)continue;let blocked=idx.some(k=>k!==a&&k!==b&&k!==c&&cross(A,B,points[k])*sign>=0&&cross(B,C1,points[k])*sign>=0&&cross(C1,A,points[k])*sign>=0);if(blocked)continue;m.tri([A[0],y,A[1]],[B[0],y,B[1]],[C1[0],y,C1[1]],C.roof,2,[0,1,0]);idx.splice(j,1);found=true;break}if(!found)break}}}
  function runwayDetails(Q,len,width,v){
  const glyph={0:'7555557',1:'2622227',2:'7117447',3:'7117117',4:'5557111',5:'7447117',6:'7447557',7:'7111222',8:'7557557',9:'7557117',L:'4444447',C:'7444447',R:'7557655'}
  for(let dir of [1,-1]){
@@ -278,6 +330,13 @@ function create(canvas){
  if(route.runways.some(r=>r!==v&&window.SkylineGeo.contains(r,x,z,12)))continue
  m.box(x-4,base,z-1,8,5,2,[.12,.12,.11],2);m.box(x-4,base+5,z-1,8,.6,2,[.98,.76,.12],2)
  }
+ for(let j=0;j<84;j++){
+ let [x,z]=loc(310+j*112+random(j,3)*55,side*(315+random(j,68)*540))
+ if(route.runways.some(r=>window.SkylineGeo.contains(r,x,z,170)))continue
+ let h=9+random(j,26)*26
+ m.box(x-1,base,z-1,2,h*.59,2,[.22,.17,.12],4)
+ for(let k=0;k<2;k++)m.ellipsoid(x+k*h*.13,base+h*(.59+.23*k),z,h*.29,h*.36,h*.32,[.12+.045*k,.23+random(j,42)*.11,.1],4,6,4)
+ }
  for(let j=0;j<13;j++){
  let [x,z]=loc(700+j*510,side*(1250+random(j,side)*560))
  if(route.runways.some(r=>window.SkylineGeo.contains(r,x,z,360)))continue
@@ -291,15 +350,15 @@ function create(canvas){
  }
  }
 }
-function buildAirports(route,terrain,s){let key=route.a[0]+route.b[0]+(window.SkylineGeo?.featuresRevision()||0);if(key===routeKey)return;routeKey=key;let m=new Mesh(),l=new Mesh();if(route.runways?.length){realAirports(m,l,route);for(let layout of [route.departureLayout,route.arrivalLayout])groundObjects(m,route,layout);osmAirport(m,route,route.a,route.departureLayout);osmAirport(m,route,route.b,route.arrivalLayout);upload('airport',m);upload('lights',l);return}airportMesh(m,l,0,0,route.bearing,7);airportMesh(m,l,route.x,route.z,route.bearing,19);
+function buildAirports(route,terrain,s){let key=route.a[0]+route.b[0]+(route.short?.length||0)+':'+(window.SkylineGeo?.featuresRevision()||0);if(key===routeKey)return;routeKey=key;let m=new Mesh(),l=new Mesh();if(route.runways?.length){realAirports(m,l,route);for(let layout of [route.departureLayout,route.arrivalLayout])groundObjects(m,route,layout);osmAirport(m,route,route.a,route.departureLayout);osmAirport(m,route,route.b,route.arrivalLayout);upload('airport',m);upload('lights',l);return}airportMesh(m,l,0,0,route.bearing,7);airportMesh(m,l,route.x,route.z,route.bearing,19);
  for(let [ax,az,seed] of [[0,0,1],[route.x,route.z,2]]){
  for(let i=0;i<340;i++){let a=random(i,seed)*2*Math.PI,r=8400+random(i,seed+5)*25000,x=ax+sin(a)*r,z=az+cos(a)*r,b=terrain(x,z);let h=22+random(i,seed+8)**3*500,w=75+random(i,seed+9)*180,d=65+random(i,seed+10)*155;let c=[.36+random(i,7)*.20,.40+random(i,7)*.18,.43+random(i,7)*.17];m.box(x,b,z,w,h,d,c,3)}
  for(let i=0;i<600;i++){let a=random(i,seed+22)*2*Math.PI,r=7000+random(i,seed+50)*26000,x=ax+sin(a)*r,z=az+cos(a)*r,b=terrain(x,z);let h=24+random(i,seed+80)*36;let base=[.21,.31,.14];for(let k=0;k<5;k++){let ang=k*Math.PI*2/5,next=(k+1)*Math.PI*2/5;m.tri([x,b+h,z],[x+cos(ang)*h*.31,b+3,z+sin(ang)*h*.31],[x+cos(next)*h*.31,b+3,z+sin(next)*h*.31],base,4)}}
  }
  upload('airport',m);upload('lights',l)
  }
- function buildPlane(s,type){if(airplane.type!==type||airplane.gear!==s.gear){
- let m=new Mesh();airplane={type,gear:s.gear,mesh:m,...planeGeometry(m,type)}
+ function buildPlane(s,type){if(airplane.type!==type||airplane.gear!==s.gear||airplane.flaps!==s.flaps){
+ let m=new Mesh();airplane={type,flaps:s.flaps,gear:s.gear,mesh:m,...planeGeometry(m,type)}
  const {body:r,len,span}=airplane
  if(s.gear)for(let side of [-1,0,1]){
  let x=side*span*.105,z=len*(side?-.075:.30),y=-r*1.63
@@ -308,21 +367,27 @@ function buildAirports(route,terrain,s){let key=route.a[0]+route.b[0]+(window.Sk
  }
  for(let side of [-1,1]){
  let x=side*span*.49,z=-len*.09
+ if(!['f16','f18'].includes(type)){
+ let h=s.flaps*.31
+ let p=(u,v)=>[side*(r+(span*.5-r)*u),1.2*u-.04-v*sin(h)*len*.045,len*(-.18+.06*u-v*cos(h)*.045)]
+ m.quad(p(.04,0),p(.66,0),p(.66,1),p(.04,1),[.53,.63,.72],2)
+ }
  if(['b737','b747','a320','cj4','g650'].includes(type))m.quad([x,1,-len*.05],[x+side*r*.29,r*1.22,-len*.11],[x+side*r*.29,r*1.22,-len*.14],[x,1,-len*.12],[.08,.29,.49],2)
  }
-}let m=new Mesh(),a=s.hdg*R,b=s.pitch*R,c=s.roll*R;for(let i=0;i<airplane.mesh.v.length;i+=10){let [x,y,z,nx,ny,nz,rr,gg,bb,mat]=airplane.mesh.v.slice(i,i+10);function rot(x,y,z){let xx=x*cos(c)+y*sin(c),yy=-x*sin(c)+y*cos(c),zz=z;let y2=yy*cos(b)+zz*sin(b),z2=-yy*sin(b)+zz*cos(b);return[xx*cos(a)+z2*sin(a),y2,-xx*sin(a)+z2*cos(a)]}let p=rot(x,y,z),n=rot(nx,ny,nz);m.v.push(p[0]+s.x,p[1]+s.alt+airplane.body*1.87-3.25,p[2]+s.z,...n,rr,gg,bb,mat)}upload('plane',m)}
+}let m=new Mesh(),a=s.hdg*R,b=s.pitch*R,c=s.roll*R;for(let i=0;i<airplane.mesh.v.length;i+=10){let [x,y,z,nx,ny,nz,rr,gg,bb,mat]=airplane.mesh.v.slice(i,i+10);function rot(x,y,z){let xx=x*cos(c)+y*sin(c),yy=-x*sin(c)+y*cos(c),zz=z;let y2=yy*cos(b)+zz*sin(b),z2=-yy*sin(b)+zz*cos(b);return[xx*cos(a)+z2*sin(a),y2,-xx*sin(a)+z2*cos(a)]}let p=rot(x,y,z),n=rot(nx,ny,nz);m.v.push(p[0]+s.x,p[1]+s.alt+airplane.body*1.87-3.25,p[2]+s.z,...n,rr,gg,bb,7)}upload('plane',m)}
  function render(s,route,camera,type,terrain){
  const w=canvas.clientWidth,h=canvas.clientHeight,d=Math.min(window.devicePixelRatio||1,2,Math.max(1,2100/w));if(w<3||h<3)return;if(canvas.width!==Math.round(w*d)||canvas.height!==Math.round(h*d)){canvas.width=Math.round(w*d);canvas.height=Math.round(h*d)}gl.viewport(0,0,canvas.width,canvas.height);
- if(window.SkylineGeo){let loc=window.SkylineGeo.unproject(s.x,s.z,route.a);window.SkylineGeo.updateElevation(...loc);let ver=window.SkylineGeo.elevationRevision();if(ver!==null&&ver!==demVersion){demVersion=ver;for(let e of tileCache.values()){if(e.buffer)gl.deleteBuffer(e.buffer);imageryMesh(e,route,terrain)}}}let a=s.hdg*R,b=s.pitch*R,c=s.roll*R,external=camera===1,eye=[s.x,s.alt+5,s.z];
- if(external){let len=fleet[type]?.[0]||(type==='jet'?103:type==='twin'?72:28),dist=len*1.72;a+=s.orbit||0;b=-(s.tilt||.24);eye=[s.x-sin(a)*dist*cos(b),s.alt+len*.08-dist*sin(b),s.z-cos(a)*dist*cos(b)];c*=.16}
+ if(window.SkylineGeo&&!route.short){let loc=window.SkylineGeo.unproject(s.x,s.z,route.a);window.SkylineGeo.updateElevation(...loc);let ver=window.SkylineGeo.elevationRevision();if(ver!==null&&ver!==demVersion){demVersion=ver;for(let e of tileCache.values()){if(e.buffer)gl.deleteBuffer(e.buffer);imageryMesh(e,route,terrain)}}}let a=s.hdg*R,b=s.pitch*R,c=s.roll*R,external=camera===1,eye=[s.x,s.alt+5,s.z];
+ if(external){let len=fleet[type]?.[0]||(type==='jet'?103:type==='twin'?72:28),dist=len*1.37;a+=s.orbit||0;b=-(s.tilt||.24);eye=[s.x-sin(a)*dist*cos(b),s.alt+len*.025-dist*sin(b),s.z-cos(a)*dist*cos(b)];c*=.16}
  let forward=[sin(a)*cos(b),sin(b),cos(a)*cos(b)],right0=[cos(a),0,-sin(a)],up0=[-sin(a)*sin(b),cos(b),-cos(a)*sin(b)];
  let right=right0.map((v,i)=>v*cos(c)-up0[i]*sin(c)),up=up0.map((v,i)=>v*cos(c)+right0[i]*sin(c));
  let night=s.weather==='night'?1:0,storm=s.weather==='rain'?1:s.weather==='fog'?.78:s.weather==='crosswind'?.20:0,visibility=s.weather==='fog'?6500:s.weather==='rain'?22000:night?42000:68000,cloud=s.weather==='rain'?.95:s.weather==='fog'?.94:s.weather==='crosswind'?.68:.43;
  let horizon=night?[.13,.17,.25]:storm>.6?[.55,.61,.65]:[.86,.88,.88],zenith=night?[.012,.024,.064]:storm>.6?[.26,.34,.43]:[.055,.26,.52],sun=night?[.20,.55,.81]:[.74,.42,.525],focal=1.54,aspect=canvas.width/canvas.height;
  gl.disable(gl.DEPTH_TEST);gl.disable(gl.BLEND);gl.clearColor(...horizon,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
  gl.useProgram(sky);for(let [n,v] of Object.entries({right,up,forward,sun,horizon,zenith,eye}))vec(sky,n,v);for(let [n,v] of Object.entries({time:s.time,aspect,focal,cloud,night,storm}))f(sky,n,v);gl.bindBuffer(gl.ARRAY_BUFFER,buffers.sky);let loc=gl.getAttribLocation(sky,'p');gl.enableVertexAttribArray(loc);gl.vertexAttribPointer(loc,2,gl.FLOAT,false,8,0);gl.drawArrays(gl.TRIANGLE_STRIP,0,4);gl.disableVertexAttribArray(loc);
- gl.clear(gl.DEPTH_BUFFER_BIT);gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);gl.useProgram(world);for(let [n,v] of Object.entries({eye,right,up,forward,sun,fog:horizon}))vec(world,n,v);for(let [n,v] of Object.entries({aspect,focal,visibility,ambient:night?.23:storm>.5?.59:.65,night}))f(world,n,v);
- buildTerrain(s,route,terrain);buildAirports(route,terrain,s);draw('terrain');if(window.SkylineGeo){drawImagery(s,route,terrain,{eye,right,up,forward,fog:horizon},{aspect,focal,visibility,night,storm});gl.useProgram(world);for(let [n,v] of Object.entries({eye,right,up,forward,sun,fog:horizon}))vec(world,n,v);for(let [n,v] of Object.entries({aspect,focal,visibility,ambient:night?.23:storm>.5?.59:.65,night,lightsOn:s.lights?1:0}))f(world,n,v)}draw('airport');
+ let size=fleet[type]||({jet:[103,91],twin:[72,76],trainer:[28,36]})[type],height=s.alt-terrain(s.x,s.z),shadowPos=[s.x-height*.85,s.z-height*.63,external&&height<260?size[0]:.001],shadowAxis=[sin(s.hdg*R),cos(s.hdg*R),external&&height<260?size[1]:.001]
+ gl.clear(gl.DEPTH_BUFFER_BIT);gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);gl.useProgram(world);for(let [n,v] of Object.entries({eye,right,up,forward,sun,shadowPos,shadowAxis,fog:horizon}))vec(world,n,v);for(let [n,v] of Object.entries({aspect,focal,visibility,ambient:night?.23:storm>.5?.59:.65,night}))f(world,n,v);
+ buildTerrain(s,route,terrain);buildAirports(route,terrain,s);draw('terrain');if(window.SkylineGeo){drawImagery(s,route,terrain,{eye,right,up,forward,shadowPos,shadowAxis,fog:horizon},{aspect,focal,visibility,night,storm});gl.useProgram(world);for(let [n,v] of Object.entries({eye,right,up,forward,sun,shadowPos,shadowAxis,fog:horizon}))vec(world,n,v);for(let [n,v] of Object.entries({aspect,focal,visibility,ambient:night?.23:storm>.5?.59:.65,night,lightsOn:s.lights?1:0}))f(world,n,v)}draw('airport');
  if(external){buildPlane(s,type);draw('plane')}
  gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE);gl.depthMask(false);draw('lights',gl.POINTS);gl.depthMask(true);gl.disable(gl.BLEND);
  }
