@@ -38,7 +38,7 @@ assert(run('s.touchdown&&!s.crash&&!s.ap&&!s.nav'))
 tap('KeyB');fly(320)
 assert(run('s.landed&&s.time<130'))
 console.log('Simulated 1.5s frames, 25ms controls, pause and six-minute hidden tab, landed at',run('s.time'))
-const copy=fs.readFileSync(__dirname+'/../world.js','utf8').split(' function copyFrame(context){')[1].split(' return {render,copyFrame')[0]
+const copy=fs.readFileSync(__dirname+'/../world.js','utf8').split(' function copyFrame(context){')[1].split('\n }\n return {')[0]+ '\n }'
 const gl={isContextLost:()=>false,drawingBufferWidth:1,drawingBufferHeight:2,readPixels:(x,y,w,h,fmt,t,p)=>p.set([255,0,0,255,0,0,255,255])}
 let out
 const context={createImageData:()=>({data:new Uint8ClampedArray(8)}),putImageData:frame=>out=Array.from(frame.data)}

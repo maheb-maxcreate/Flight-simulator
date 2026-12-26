@@ -903,7 +903,8 @@ function create(canvas){
  const gl=canvas.getContext('webgl',{alpha:false,stencil:true,antialias:false,powerPreference:'high-performance',preserveDrawingBuffer:false});
  if(!gl)return null;
  const debugGPU=gl.getExtension('WEBGL_debug_renderer_info')
- const software=!!(debugGPU&&/swiftshader|llvmpipe|software rasterizer/i.test(gl.getParameter(debugGPU.UNMASKED_RENDERER_WEBGL)))
+ const slowGPU=!!(debugGPU&&/swiftshader|llvmpipe|software rasterizer/i.test(gl.getParameter(debugGPU.UNMASKED_RENDERER_WEBGL)))
+ const software=slowGPU||typeof canvas.after==="function"&&(typeof navigator==='undefined'||!navigator.maxTouchPoints||!navigator.deviceMemory||navigator.deviceMemory>=4)
  let surface,frameData,depthBuffer,planeCache={}
  function addStrip(job,z,img,x,y,a,b,c,d,e){
  const {scale,origin}=job.chart
@@ -991,7 +992,7 @@ function create(canvas){
  if(a>=0&&a<1023&&b>=0&&b<tex.length/1024-1)color=samplePhoto(tex,a,b)
  if(!color||a<40||a>983||b<40||b>tex.length/1024-41){
  const U=512+x/step,V=farTop-y/step
- const other=U>=0&&U<1023&&V>=0&&V<far.length/1024-1?far[(V|0)*1024+(U|0)]||haze:haze
+ const other=U>=0&&U<1023&&V>=0&&V<far.length/1024-1?samplePhoto(far,U,V)||haze:haze
  color=color?blendColor(other,color,clamp(Math.min(a,1023-a,b,tex.length/1024-1-b)*6.4,0,256)|0):other
  }
  out[i]=fog?blendColor(color,haze,fog):color
@@ -1581,7 +1582,7 @@ function create(canvas){
  try{
  chartTile(job,e,img)
  for(const t of copies)chartTile(job,t,img)
- }catch{job.chart=null}
+ }catch(error){console.warn('Aerial atlas unavailable',error);job.chart=null}
  }
  }
  async function loadPack(job){
@@ -2680,7 +2681,8 @@ function monument(m,kind,x,y,z,h,code){
  }
  else if(smoothed<21&&resolution<.98)resolution=Math.min(1,resolution+.025)}
  lastDraw=s.paused?0:stamp
- const fast=scene&&pack.atlas?.far&&!s.sharp&&camera===1&&['clear','crosswind'].includes(s.weather)
+ if(scene&&pack.atlas?.far&&smoothed>38&&!s.sharp)pack.cpu=true
+ const fast=scene&&(slowGPU||pack.cpu)&&pack.atlas?.far&&!s.sharp&&camera===1&&['clear','crosswind'].includes(s.weather)
  const w=canvas.clientWidth,h=canvas.clientHeight,d=fast?1:s.sharp?Math.min(Math.max(window.devicePixelRatio||1,1.2),2,Math.max(1,2560/w)):Math.min(window.devicePixelRatio||1,1.6,Math.max(1,1700/w))*resolution;if(w<3||h<3)return;if(canvas.width!==Math.round(w*d)||canvas.height!==Math.round(h*d)){canvas.width=Math.round(w*d);canvas.height=Math.round(h*d)}gl.viewport(0,0,canvas.width,canvas.height);
 
  if(surface&&!fast){surface.hidden=true;surface.style.display='none'}
