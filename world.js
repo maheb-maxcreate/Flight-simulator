@@ -935,6 +935,20 @@ function create(canvas){
  job.atlas={top,unit,data:new Uint32Array(1024*(top-start))}
  }
  const {data,top}=job.atlas
+ if(pixels.length>=3072){
+ const channel=new Uint8Array(pixels.length)
+ for(let i=0;i<pixels.length;i++){
+ const p=pixels[i]
+ channel[i]=((p&255)+2*((p>>8)&255)+((p>>16)&255))>>2
+ }
+ for(let i=1025;i<pixels.length-1025;i++){
+ const p=pixels[i],l=channel[i]
+ if(!p||l<30||l>220||(i&1023)<1||(i&1023)>1022)continue
+ const detail=4*l-channel[i-1024]-channel[i+1024]-channel[i-1]-channel[i+1]
+ const adj=Math.min(12,Math.max(-12,detail*.135))|0
+ if(adj)pixels[i]=0xff000000|clamp((p&255)+adj,0,255)|(clamp(((p>>8)&255)+adj,0,255)<<8)|(clamp(((p>>16)&255)+adj,0,255)<<16)
+ }
+ }
  const offset=(top-end)*1024
  const overlap=Math.max(0,Math.ceil((z.limits[0]+540)/unit)-start)
  const n=(map.height-overlap)*1024
@@ -964,6 +978,29 @@ function create(canvas){
  }
  }
  }
+ const stations=new Map()
+ function runwayBands(length){
+ let t=stations.get(length)
+ if(t)return t
+ const count=Math.ceil(length*4)+1,paint=new Uint8Array(count),wear=new Float32Array(count)
+ for(let j=0;j<count;j++){
+ const station=(j+.5)*.25,along=Math.min(station,length-station)
+ let band=1
+ if(along>410&&(station-410)%200<120)band|=2
+ if(along>55&&along<205)band|=4
+ else if(along>925&&along<1075)band|=8
+ else if(along>500&&along<3500&&along<length*.5-370&&along%500<75){
+ const set=along/500|0
+ band|=set===1?16:set===2?0:set<5?32:64
+ }
+ paint[j]=band
+ wear[j]=Math.max(0,Math.min(1,(along-230)/580,(3240-along)/1800))
+ }
+ t={paint,wear}
+ if(stations.size>=32)stations.clear()
+ stations.set(length,t)
+ return t
+ }
  const runwayCache=new Map()
  const grit=new Int8Array(256*256)
  let seed=135671
@@ -991,7 +1028,35 @@ function create(canvas){
  runwayCache.set(width,t)
  return t
  }
- let shadeMask
+ const trafficVertices=new Float32Array(30*4*48)
+ const paintCars=[[.85,.83,.79],[.18,.21,.24],[.44,.48,.51],[.81,.76,.69],[.6,.07,.04],[.09,.17,.22],[.79,.81,.84]]
+ function movingTraffic(streets,state,eye,forward){
+ let k=0
+ for(let j=0;j<streets.length&&k<trafficVertices.length;j++){
+ const {x,z,y,dx,dz,length,id}=streets[j]
+ const side=id%2?1:-1
+ const travel=(state.time*(31+id%13)+id*197)%length
+ const d=side>0?travel:length-travel
+ const a=x+dx*d+dz*side*7,b=z+dz*d-dx*side*7
+ const u=a-eye[0],v=b-eye[2],h=y-eye[1]
+ if(u*u+v*v+h*h>2400*2400||u*forward[0]+v*forward[2]+h*forward[1]<1)continue
+ const color=paintCars[id%paintCars.length]
+ const push=(r,t,e,c)=>{
+ const data=trafficVertices
+ data[k++]=a+(dz*r+dx*t)*side;data[k++]=y+e;data[k++]=b+(-dx*r+dz*t)*side
+ data[k++]=0;data[k++]=1;data[k++]=0
+ data[k++]=c[0];data[k++]=c[1];data[k++]=c[2];data[k++]=2
+ }
+ const sheet=(r,t,e,c)=>{
+ push(-r,-t,e,c);push(r,-t,e,c);push(r,t,e,c)
+ push(-r,-t,e,c);push(r,t,e,c);push(-r,t,e,c)
+ }
+ sheet(3.2,7.4,3,color)
+ sheet(2.8,4.2,4.8,pane)
+ }
+ return k
+ }
+ let shadeMask,underCity
  function fastView(s,route,type,cam){
  const {eye,right,up,forward}=cam,q=route.short,atlas=pack.atlas
  if(!surface){
@@ -1005,7 +1070,7 @@ function create(canvas){
  const w=canvas.width,h=canvas.height,g=surface.getContext('2d',{alpha:false,willReadFrequently:true})
  if(surface.width!==w||surface.height!==h||!frameData){
  surface.width=w;surface.height=h
- frameData=g.createImageData(w,h);depthBuffer=new Float32Array(w*h);shadeMask=new Uint8Array(w*h)
+ frameData=g.createImageData(w,h);depthBuffer=new Float32Array(w*h);shadeMask=new Uint8Array(w*h);underCity=new Uint32Array(w*h)
  }
  const out=new Uint32Array(frameData.data.buffer),Z=depthBuffer,f=h*.77,cx=w*.5,cy=h*.5
  Z.fill(0)
@@ -1019,7 +1084,7 @@ function create(canvas){
  const shade=agl<140?Math.round(115*(1-agl/140)):0
  function skyLine(i,count,u,v,den){
  const air=blendColor(haze,0xffaf632e,clamp(-den*442/f,0,256)|0)
- if(den>-.035*f){out.fill(air,i,i+count);return}
+ if(den>-.035*f){for(let j=i;j<i+count;j++)if(!Z[j])out[j]=air;return}
  const scale=-89/den,x0=(eye[0]*.011+s.time*.22)+(forward[0]*f+up[0]*v+right[0]*u)*scale
  const y0=eye[2]*.011+(forward[2]*f+up[2]*v+right[2]*u)*scale
  const gain=Math.min(1,(-den/f-.035)*5)
@@ -1028,54 +1093,14 @@ function create(canvas){
  const l=(b&511)*512,m=((b+1)&511)*512,r=a&511,t=(a+1)&511
  const d=x-a,e=y-b
  const noise=(pixels[l+r]*(1-d)+pixels[l+t]*d)*(1-e)+(pixels[m+r]*(1-d)+pixels[m+t]*d)*e
- out[i+j]=blendColor(air,0xfff6f3ef,Math.max(0,Math.min(201,(noise-123)*4))*gain|0)
- if(j+1<count)out[i+j+1]=out[i+j]
- }
- }
- for(let row=0;row<h;row++){
- const v=cy-row,dx=fx+ux*v,dy=fy+uy*v,dz=-forward[1]*f-up[1]*v
- let i=row*w
- if(Math.abs(right[1])<1e-7&&dz<=H*f/25000){
- skyLine(i,w,-cx,v,dz)
- continue
- }
- const block=Math.abs(right[1])<1e-7?w:32
- for(let col=0;col<w;col+=block){
- const u=col-cx,N=Math.min(w-col,block),den=dz-u*right[1]
- if(den<=H*f/25000){
- skyLine(i,N,u,v,den);i+=N;continue
- }
- const r=H/den,t=H/Math.max(.01,den-N*right[1])
- let x=X+(dx+rx*u)*r,y=Y+(dy+ry*u)*r
- const sx=(X+(dx+rx*(u+N))*t-x)/N,sy=(Y+(dy+ry*(u+N))*t-y)/N
- const fog=clamp((r*f-900)*.013,0,256)|0
- if(fog===256){out.fill(haze,i,i+N);i+=N;continue}
- const end=i+N
- const du=sx/unit,dv=-sy/unit
- let a=512+x/unit,b=nearTop-y/unit
- const a1=a+du*N,b1=b+dv*N
- if(a>=140&&a<883&&b>=40&&b<nearEnd-40&&a1>=140&&a1<883&&b1>=40&&b1<nearEnd-40){
- if(!fog){
- for(;i<end;i++,a+=du,b+=dv)out[i]=samplePhoto(tex,a,b)
- }else{
- for(;i<end;i++,a+=du,b+=dv)out[i]=blendColor(samplePhoto(tex,a,b),haze,fog)
- }
- continue
- }
- for(;i<end;i++,a+=du,b+=dv){
- let color=0
- if(a>=0&&a<1023&&b>=0&&b<nearEnd)color=samplePhoto(tex,a,b)
- if(!color||a<140||a>883||b<40||b>nearEnd-40){
- const U=512+(a-512)*unit/step,V=farTop-(nearTop-b)*unit/step
- const other=U>=0&&U<1023&&V>=0&&V<farEnd?samplePhoto(far,U,V)||haze:haze
- color=color?blendColor(other,color,clamp(Math.min(a,1023-a,b*4,(nearEnd-b)*4)*1.83,0,256)|0):other
- }
- out[i]=fog?blendColor(color,haze,fog):color
- }
+ const cloudColor=blendColor(air,0xfff6f3ef,Math.max(0,Math.min(201,(noise-123)*4))*gain|0)
+ if(!Z[i+j])out[i+j]=cloudColor
+ if(j+1<count&&!Z[i+j+1])out[i+j+1]=cloudColor
  }
  }
  const temp=new Float64Array(12)
- let concrete,pavement,half,runwayY,runwayX,uxR,uyR,rxR,ryR,fxR,fyR,lengthR
+ let citySurface=false,backdrop=false,fade=0
+ let bands,tangentX,tangentZ,alongWall,acrossWall,wallU,wallV,glazed,reflection,concrete,pavement,half,runwayY,runwayX,uxR,uyR,rxR,ryR,fxR,fyR,lengthR
  function triangle(ax,ay,az,bx,by,bz,cx,cy,cz,color,mat){
  if(by<ay){let x=ax,y=ay,z=az;ax=bx;ay=by;az=bz;bx=x;by=y;bz=z}
  if(cy<ay){let x=ax,y=ay,z=az;ax=cx;ay=cy;az=cz;cx=x;cy=y;cz=z}
@@ -1104,28 +1129,32 @@ function create(canvas){
  if(mat===-1){
  const k=1/(z*f),u=i-y*w-w*.5,v=h*.5-y
  const lateral=runwayX+(fxR+rxR*u+uxR*v)*k
- const station=runwayY+(fyR+ryR*u+uyR*v)*k,along=Math.min(station,lengthR-station)
- const q=(lateral*8+pavement.offset)|0,flag=pavement.flags[q]
- let band=1
- if(along>410&&(station-410)%200<120)band|=2
- if(along>55&&along<205)band|=4
- else if(along>925&&along<1075)band|=8
- else if(along>500&&along<3500&&along<lengthR*.5-370&&along%500<75){
- const set=along/500|0
- band|=set===1?16:set===2?0:set<5?32:64
- }
- const grain=grit[((q>>1)&255)+(((station*4|0)&255)<<8)]*Math.min(1,z*72)
- const seam=z>.0032&&((flag&128)||concrete&&station%22<.11)
- const rubber=pavement.wear[q]
- const dark=rubber&&along>230&&along<3240?rubber*Math.min(1,(along-230)/580,(3240-along)/1800):0
+ const j=((runwayY+(fyR+ryR*u+uyR*v)*k)*4)|0
+ const q=(lateral*8+pavement.offset)|0,flag=pavement.flags[q],band=bands.paint[j]
+ const grain=grit[((q>>1)&255)+((j&255)<<8)]*Math.min(1,z*72)
+ const seam=z>.0032&&((flag&128)||concrete&&j%88===0)
+ const dark=pavement.wear[q]*bands.wear[j]
  const tint=grain+pavement.slabs[q]+(seam?-18:0)-dark+Math.max(0,1-z*170)*15
  out[i]=((flag&band)?0xffccd6d9:concrete?0xff747a7d:0xff514e4b)+65793*(tint|0)
- }else if(mat===3&&z>.00042){
- const x=i-y*w-w*.5
- const level=H+(up[1]*(h*.5-y)+forward[1]*f+right[1]*x)/(z*f)
- const bay=(X+Y+(fx+fy+(rx+ry)*x+(ux+uy)*(h*.5-y))/(z*f))*.104
- out[i]=level>6&&level%12>5&&bay-Math.floor(bay)>.24?blendColor(color,0xff694835,122):color
- }else out[i]=color
+ }else if(!fade&&mat===3&&z>.00046){
+ const x=i-y*w-w*.5,v=h*.5-y,k=1/(z*f)
+ const row=(eye[1]+(up[1]*v+forward[1]*f+right[1]*x)*k)*(glazed?.076923:.09524)
+ const bay=alongWall+(acrossWall+wallU*x+wallV*v)*k
+ const floor=Math.floor(row),slot=Math.floor(bay)
+ const u=bay-slot,t=row-floor
+ const glass=t>.19&&t<.88&&u>(glazed?.065:.16)&&u<(glazed?.96:.74)
+ if(glass){
+ const shade=grit[(slot&255)+((floor&255)<<8)]
+ const tint=reflection+shade*3+((t-.5)*22|0)
+ out[i]=blendColor(color,0xff704d33+tint*65793,glazed?188:161)
+ }else out[i]=t<.088?blendColor(color,0xff28221a,56):color
+ }else if(!fade&&(mat===2.25||mat===4)&&z>.00072){
+ const u=i-y*w-cx,v=cy-y,k=1/(z*f)
+ const a=X+(fx+rx*u+ux*v)*k,b=Y+(fy+ry*u+uy*v)*k
+ const n=grit[(Math.floor(a*.5)&255)+((Math.floor(b*.5)&255)<<8)]
+ const seam=Math.abs(a%13)<.35||Math.abs(b%32)<.36
+ out[i]=color+65793*((n>>1)-(seam?11:0))
+ }else out[i]=fade?blendColor(color,underCity[i],fade):color
  }
  }
  }
@@ -1159,10 +1188,20 @@ function create(canvas){
  T[1]>dy*T[2]&&T[4]>dy*T[5]&&T[7]>dy*T[8]||
  T[1]<-dy*T[2]&&T[4]<-dy*T[5]&&T[7]<-dy*T[8])continue
  }
+ fade=0
+ if(citySurface){
+ const dx=data[k]-eye[0],dz=data[k+2]-eye[2],square=dx*dx+dz*dz
+ if(square>5700*5700)continue
+ if(square>3300*3300){
+ const t=(Math.sqrt(square)-3300)/2400
+ fade=Math.round(256*t*t*(3-2*t))
+ if(!backdrop){underCity.set(out);backdrop=true}
+ }
+ }
  const mat=plane===2?-3:data[k+9]
  if(mat===-1){
  const vx=data[k+10]-data[k],vz=data[k+12]-data[k+2]
- half=data[k+5];lengthR=data[k+6];concrete=data[k+7];pavement=paving(half)
+ half=data[k+5];lengthR=data[k+6];concrete=data[k+7];pavement=paving(half);bands=runwayBands(lengthR)
  const second=data[k+13]>0
  const dx=second?(data[k+10]-data[k+20])/lengthR:vx/lengthR,dz=second?(data[k+12]-data[k+22])/lengthR:vz/lengthR
  const u=eye[0]-data[k],v=eye[2]-data[k+2]
@@ -1170,6 +1209,16 @@ function create(canvas){
  uxR=up[0]*dz-up[2]*dx;uyR=up[0]*dx+up[2]*dz
  rxR=right[0]*dz-right[2]*dx;ryR=right[0]*dx+right[2]*dz
  fxR=(forward[0]*dz-forward[2]*dx)*f;fyR=(forward[0]*dx+forward[2]*dz)*f
+ }
+ if(mat===3){
+ glazed=data[k+6]<.51
+ const scale=glazed?1/6.5:1/10.8
+ tangentX=-data[k+5]*scale;tangentZ=data[k+3]*scale
+ alongWall=eye[0]*tangentX+eye[2]*tangentZ
+ acrossWall=(forward[0]*tangentX+forward[2]*tangentZ)*f
+ wallU=right[0]*tangentX+right[2]*tangentZ
+ wallV=up[0]*tangentX+up[2]*tangentZ
+ reflection=Math.round(39*(1-Math.abs(forward[0]*data[k+3]+forward[2]*data[k+5])))
  }
  const dist=mat===1?Math.min(T[2],T[5],T[8]):Math.max(T[2],T[5],T[8])
  let light=mat<0?1:.62+.41*Math.max(0,data[k+3]*.62+data[k+4]*.68-data[k+5]*.39)
@@ -1200,15 +1249,66 @@ function create(canvas){
  const a=s.hdg*R,b=s.pitch*R,c=s.roll*R
  const A=[cos(a),0,-sin(a)],B=[-sin(a)*sin(b),cos(b),-cos(a)*sin(b)]
  const px=A.map((v,i)=>v*cos(c)-B[i]*sin(c)),py=B.map((v,i)=>v*cos(c)+A[i]*sin(c)),pz=[sin(a)*cos(b),sin(b),cos(a)*cos(b)]
- for(const zone of neighborhood){
- for(const key of ['airport','city']){
+ function structuresFor(zone,key){
  const part=zone.mesh[key]
- if(!part?.cpu)continue
+ if(!part?.cpu)return
+ citySurface=key==='city'
  for(const batch of part.batches){
  const {center,radius}=batch.bounds
  if(Math.hypot(center[0]-eye[0],center[2]-eye[2])>radius+5700||!visibleTile(batch,cam,cam))continue
  mesh(part.cpu,batch.offset*10,(batch.offset+batch.count)*10,false)
  }
+ citySurface=false
+ }
+ for(const zone of neighborhood)structuresFor(zone,'airport')
+ for(let row=0;row<h;row++){
+ const v=cy-row,dx=fx+ux*v,dy=fy+uy*v,dz=-forward[1]*f-up[1]*v
+ let i=row*w
+ if(Math.abs(right[1])<1e-7&&dz<=H*f/25000){
+ skyLine(i,w,-cx,v,dz)
+ continue
+ }
+ const block=Math.abs(right[1])<1e-7?w:32
+ for(let col=0;col<w;col+=block){
+ const u=col-cx,N=Math.min(w-col,block),den=dz-u*right[1]
+ if(den<=H*f/25000){
+ skyLine(i,N,u,v,den);i+=N;continue
+ }
+ const r=H/den,t=H/Math.max(.01,den-N*right[1])
+ let x=X+(dx+rx*u)*r,y=Y+(dy+ry*u)*r
+ const sx=(X+(dx+rx*(u+N))*t-x)/N,sy=(Y+(dy+ry*(u+N))*t-y)/N
+ const fog=clamp((r*f-900)*.013,0,256)|0
+ if(fog===256){for(let j=i;j<i+N;j++)if(!Z[j])out[j]=haze;i+=N;continue}
+ const end=i+N
+ const du=sx/unit,dv=-sy/unit
+ let a=512+x/unit,b=nearTop-y/unit
+ const a1=a+du*N,b1=b+dv*N
+ if(a>=140&&a<883&&b>=40&&b<nearEnd-40&&a1>=140&&a1<883&&b1>=40&&b1<nearEnd-40){
+ if(!fog){
+ for(;i<end;i++,a+=du,b+=dv)if(!Z[i])out[i]=samplePhoto(tex,a,b)
+ }else{
+ for(;i<end;i++,a+=du,b+=dv)if(!Z[i])out[i]=blendColor(samplePhoto(tex,a,b),haze,fog)
+ }
+ continue
+ }
+ for(;i<end;i++,a+=du,b+=dv){
+ if(Z[i])continue
+ let color=0
+ if(a>=0&&a<1023&&b>=0&&b<nearEnd)color=samplePhoto(tex,a,b)
+ if(!color||a<140||a>883||b<40||b>nearEnd-40){
+ const U=512+(a-512)*unit/step,V=farTop-(nearTop-b)*unit/step
+ const other=U>=0&&U<1023&&V>=0&&V<farEnd?samplePhoto(far,U,V)||haze:haze
+ color=color?blendColor(other,color,clamp(Math.min(a,1023-a,b*4,(nearEnd-b)*4)*1.83,0,256)|0):other
+ }
+ out[i]=fog?blendColor(color,haze,fog):color
+ }
+ }
+ }
+ for(const zone of neighborhood){
+ structuresFor(zone,'city')
+ if(zone.streets?.length){
+ const end=movingTraffic(zone.streets,s,eye,forward)
+ if(end)mesh(trafficVertices,0,end,false)
  }
  const lights=zone.mesh.lights?.cpu
  if(lights)for(let j=0;j<lights.length;j+=10){
@@ -1697,7 +1797,7 @@ function create(canvas){
  const size=parent.width/4,sx=(e.rawX&3)*size,sy=(e.y&3)*size
  ctx.imageSmoothingQuality='high'
  ctx.filter=e.id==='CT ECO'?'brightness(123%) saturate(94%)':'brightness(106%)'
- ctx.drawImage(img,0,0)
+ ctx.drawImage(enhance(img),0,0)
  ctx.filter='none'
  ctx.globalCompositeOperation='destination-in'
  for(const [dx,dy] of [[-1,0],[1,0],[0,-1],[0,1]]){
@@ -2284,8 +2384,43 @@ function monument(m,kind,x,y,z,h,code){
  return []
  }
  let shadowPaths=[]
+ function streetShadows(route){
+ const q=route.short,atlas=pack?.atlas
+ if(!q||!atlas||!baking.stop)return
+ const {unit,top,data}=atlas
+ const start=Math.max(0,Math.floor(top-(baking.limits[1]+50)/unit))
+ const end=Math.min(data.length/1024,Math.ceil(top-(baking.limits[0]-50)/unit))
+ if(end<=start)return
+ const mask=document.createElement('canvas')
+ mask.width=1024;mask.height=end-start
+ const ctx=mask.getContext('2d',{willReadFrequently:true})
+ if(!ctx?.getImageData)return
+ const project=(x,z)=>[512+((x-q.ox)*q.uz-(z-q.oz)*q.ux)/unit,top-q.station(x,z)/unit-start]
+ ctx.fillStyle='black'
+ for(const [pts,h] of shadowPaths){
+ const dx=-h*.91,dz=-h*.57
+ ctx.beginPath()
+ for(let j=1;j<pts.length;j++){
+ const [a,b]=pts[j-1],[c,d]=pts[j]
+ if((c-a)*dz-(d-b)*dx>0){
+ ctx.moveTo(...project(a,b));ctx.lineTo(...project(c,d));ctx.lineTo(...project(c+dx,d+dz));ctx.lineTo(...project(a+dx,b+dz))
+ }else{
+ ctx.moveTo(...project(a,b));ctx.lineTo(...project(a+dx,b+dz));ctx.lineTo(...project(c+dx,d+dz));ctx.lineTo(...project(c,d))
+ }
+ ctx.closePath()
+ }
+ ctx.fill()
+ }
+ const alpha=ctx.getImageData(0,0,1024,mask.height)?.data
+ mask.width=1
+ if(!alpha)return
+ for(let i=3,j=start*1024;i<alpha.length&&j<end*1024;i+=4,j++){
+ if(alpha[i]&&data[j])data[j]=blendColor(data[j],0xff302019,alpha[i]*.32|0)
+ }
+ }
  function bakeShade(route){
  if(!baking||!shadowPaths.length||typeof document==='undefined')return
+ streetShadows(route)
  const board=document.createElement('canvas')
  board.width=board.height=512
  const g=board.getContext('2d')

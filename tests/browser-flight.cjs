@@ -9,7 +9,8 @@ async function main(){
  const page=await browser.newPage(tablet?{viewport:{width:1024,height:768},deviceScaleFactor:2,hasTouch:true,isMobile:true}:{viewport:{width:1280,height:800}})
  page.on('request',request=>{if(request.url().startsWith('https://maheb-maxcreate.github.io/'))console.log('Site request',request.resourceType(),new URL(request.url()).pathname)})
  console.log(profile)
- page.on('pageerror',e=>console.error(e.message))
+ const errors=[]
+ page.on('pageerror',e=>{errors.push(e.message);console.error(e.message)})
  const version=fs.readFileSync('index.html','utf8').match(/FLIGHT SIMULATOR · ([\d.]+)/)[1]
  const url='https://maheb-maxcreate.github.io/Flight-simulator/?flightcheck=JFK-BOS&build='+version
  for(let i=0;i<12;i++){
@@ -55,6 +56,9 @@ async function main(){
  await sound.click()
  await page.getByRole('button',{name:'Flight audio · Off',exact:true}).waitFor({timeout:3000})
  console.log('Audio on and off passed')
+ assert.deepEqual(errors,[])
+ assert.match(metrics,/· 0 frames without zoom 16/)
+ assert.match(metrics,/· 0 failed captures/)
  const fps=Number(report.match(/([.\d]+) FPS/)?.[1])
  const count=await page.locator('#shots button canvas').count()
  assert.match(report,/· 0 failed captures/)

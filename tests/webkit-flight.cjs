@@ -6,7 +6,8 @@ async function main(){
  try{
  const page=await browser.newPage({viewport:{width:1024,height:768},deviceScaleFactor:2,isMobile:true,hasTouch:true})
  page.on('request',request=>{if(request.url().startsWith('https://maheb-maxcreate.github.io/'))console.log('Site request',request.resourceType(),new URL(request.url()).pathname)})
- page.on('pageerror',e=>console.error(e.message))
+ const errors=[]
+ page.on('pageerror',e=>{errors.push(e.message);console.error(e.message)})
  const version=fs.readFileSync('index.html','utf8').match(/FLIGHT SIMULATOR · ([\d.]+)/)[1]
  for(let i=0;i<10;i++){
  await page.goto('https://maheb-maxcreate.github.io/Flight-simulator/?flightcheck=JFK-BOS&build='+version+'&check='+Date.now(),{waitUntil:'domcontentloaded'})
@@ -46,6 +47,9 @@ async function main(){
  await sound.click()
  await page.getByRole('button',{name:'Flight audio · Off',exact:true}).waitFor({timeout:3000})
  console.log('Audio on and off passed')
+ assert.deepEqual(errors,[])
+ assert.match(metrics,/· 0 frames without zoom 16/)
+ assert.match(metrics,/· 0 failed captures/)
  assert.match(result,/Stopped .*landing/)
  assert.equal(await page.locator('#shots canvas').count(),16)
  assert.match(result,/· 0 missing tiles · 0 new resources/)
