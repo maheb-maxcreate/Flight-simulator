@@ -2775,6 +2775,7 @@ function monument(m,kind,x,y,z,h,code){
  if(route===cityRoute&&stamp-pausedAt<180)return
  pausedFrame=key;pausedAt=stamp;lastDraw=0
  }else{pausedFrame='';pausedAt=-Infinity}
+ const blockedFrame=lastDraw&&stamp-lastDraw>240&&smoothed>35
  if(!s.paused&&lastDraw&&stamp>lastDraw){smoothed=.85*smoothed+.15*Math.min(250,stamp-lastDraw)
  if(smoothed>29){
  const cap=Math.min(window.devicePixelRatio||1,1.6,Math.max(1,1700/canvas.clientWidth))
@@ -2785,7 +2786,7 @@ function monument(m,kind,x,y,z,h,code){
  lastDraw=s.paused?0:stamp
  if(scene&&pack.atlas?.far&&!s.sharp&&!s.paused&&camera===1){
  pack.lag=smoothed>38?(pack.lag||0)+1:0
- if(pack.lag>=3)pack.cpu=true
+ if(pack.lag>=3||blockedFrame)pack.cpu=true
  }
  const fast=scene&&(slowGPU||pack.cpu)&&pack.atlas?.far&&!s.sharp&&camera===1&&['clear','crosswind'].includes(s.weather)
  const w=canvas.clientWidth,h=canvas.clientHeight,d=fast?1:s.sharp?Math.min(Math.max(window.devicePixelRatio||1,1.2),2,Math.max(1,2560/w)):Math.min(window.devicePixelRatio||1,1.6,Math.max(1,1700/w))*resolution;if(w<3||h<3)return;if(canvas.width!==Math.round(w*d)||canvas.height!==Math.round(h*d)){canvas.width=Math.round(w*d);canvas.height=Math.round(h*d)}gl.viewport(0,0,canvas.width,canvas.height);

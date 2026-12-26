@@ -35,6 +35,7 @@ async function main(){
  await page.locator('#shots').screenshot({path:'checkpoints.png'})
  const fps=Number(report.match(/([.\d]+) FPS/)?.[1])
  const count=await page.locator('#shots button canvas').count()
+ assert.match(report,/· 0 failed captures/)
  if(process.env.GITHUB_STEP_SUMMARY)fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY,'JFK to BOS · '+version+' · 1280 × 800 Chrome\n\n'+report+'\n\n'+count+' captures\n')
  assert.match(report,/Stopped .*landing/)
  assert.equal(count,16)
