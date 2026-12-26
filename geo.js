@@ -38,9 +38,24 @@ function loadDem(){while(demLoads<2&&demQueue.length){let e=demQueue.shift();dem
 function updateElevation(lat,lon){if(typeof Image==='undefined')return;let levels=[9,12],key=levels.map(z=>mercator(lat,lon,z).map(Math.floor).join(',')).join(':');if(key===demKey)return;demKey=key;let wanted=new Set();for(let z of levels){let [px,py]=mercator(lat,lon,z),n=2**z;for(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++){let x=((Math.floor(px)+dx)%n+n)%n,y=Math.floor(py)+dy;if(y<0||y>=n)continue;let k=z+':'+x+':'+y;wanted.add(k);let e=demCache.get(k);if(!e){e={z,x,y,key:k,used:performance.now()};demCache.set(k,e);demQueue.push(e)}e.used=performance.now()}}demQueue=demQueue.filter(e=>{if(wanted.has(e.key))return true;demCache.delete(e.key);return false});let old=[...demCache.values()].filter(e=>!wanted.has(e.key)&&e.heights).sort((a,b)=>a.used-b.used);while(demCache.size>65&&old.length)demCache.delete(old.shift().key);loadDem()}
 function elevation(x,z,origin){if(!revision)return null;let [lat,lon]=unproject(x,z,origin);for(let zoom of [12,9]){let [tx,ty]=mercator(lat,lon,zoom),n=2**zoom,ix=((Math.floor(tx)%n)+n)%n,iy=Math.floor(ty),e=demCache.get(zoom+':'+ix+':'+iy);if(!e?.heights)continue;let px=(tx-Math.floor(tx))*(e.w-1),py=(ty-iy)*(e.h-1),xx=Math.floor(px),yy=Math.floor(py),xx2=Math.min(e.w-1,xx+1),yy2=Math.min(e.h-1,yy+1),a=px-xx,b=py-yy;let h=e.heights;return (h[yy*e.w+xx]*(1-a)+h[yy*e.w+xx2]*a)*(1-b)+(h[yy2*e.w+xx]*(1-a)+h[yy2*e.w+xx2]*a)*b}return null}
 function elevationRevision(){if(performance.now()-lastRevision>700){lastRevision=performance.now();return revision}return null}
+async function fetchFeatures(q,ms){
+ const controller=typeof AbortController==='function'?new AbortController():null
+ let timer
+ try{
+ const request=fetch('https://overpass.private.coffee/api/interpreter?data='+encodeURIComponent(q),{credentials:'omit',signal:controller?.signal}).then(response=>{
+ if(!response.ok)throw Error('Map service '+response.status)
+ return response.json()
+ })
+ if(typeof setTimeout!=='function')return await request
+ const deadline=new Promise((_,reject)=>{
+ timer=setTimeout(()=>{controller?.abort();reject(Error('Map service timeout'))},ms)
+ })
+ return await Promise.race([request,deadline])
+ }finally{if(timer)clearTimeout(timer)}
+}
 const osmCache=new Map();let osmRevision=0;
 function airportFeatures(airport){let id=airport[0];if(osmCache.has(id)&&osmCache.get(id).status!=='unavailable')return osmCache.get(id);let state={status:'loading',features:[]};osmCache.set(id,state);if(typeof fetch==='undefined'){state.status='unavailable';return state}let rs=window.SkylineRunways?.[id]||[],lats=[airport[2],...rs.flatMap(r=>[r.lat,r.lat2])],lons=[airport[3],...rs.flatMap(r=>[r.lon,r.lon2])],box=[Math.min(...lats)-.013,Math.min(...lons)-.013,Math.max(...lats)+.013,Math.max(...lons)+.013].join(','),q='[out:json][timeout:20];(way["aeroway"~"^(taxiway|terminal|apron|hangar)$"]('+box+');way["building"="hangar"]('+box+'););out geom;';
-fetch('https://overpass.private.coffee/api/interpreter?data='+encodeURIComponent(q),{credentials:'omit',signal:typeof AbortSignal!=='undefined'&&AbortSignal.timeout?AbortSignal.timeout(20000):undefined}).then(r=>{if(!r.ok)throw Error(r.status);return r.json()}).then(data=>{state.features=(data.elements||[]).filter(e=>e.type==='way'&&e.geometry?.length>=2).slice(0,1200);state.status='ready';osmRevision++}).catch(()=>{state.status='unavailable'});return state}
+fetchFeatures(q,20000).then(data=>{state.features=(data.elements||[]).filter(e=>e.type==='way'&&e.geometry?.length>=2).slice(0,1200);state.status='ready';osmRevision++}).catch(()=>{state.status='unavailable'});return state}
 function featuresRevision(){return osmRevision}
-window.SkylineGeo={warmElevation,airportFeatures,featuresRevision,project,unproject,mercator,tileGeo,runwayData,contains,tileSource,updateElevation,elevation,elevationRevision};
+window.SkylineGeo={fetchFeatures,warmElevation,airportFeatures,featuresRevision,project,unproject,mercator,tileGeo,runwayData,contains,tileSource,updateElevation,elevation,elevationRevision};
 })();
