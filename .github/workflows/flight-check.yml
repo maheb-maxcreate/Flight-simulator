@@ -22,3 +22,17 @@ jobs:
           name: flight-check
           path: checkpoints.png
           retention-days: 3
+  ipad:
+    runs-on: macos-15
+    timeout-minutes: 16
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: bash tests/ipad.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ipad-simulator
+          path: ipad*.png
+          retention-days: 3
