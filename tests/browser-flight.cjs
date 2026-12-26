@@ -7,6 +7,7 @@ async function main(){
  const tablet=process.env.PROFILE==='tablet'
  const profile=tablet?'Chrome touch 1024 × 768 @2x':'Chrome desktop 1280 × 800'
  const page=await browser.newPage(tablet?{viewport:{width:1024,height:768},deviceScaleFactor:2,hasTouch:true,isMobile:true}:{viewport:{width:1280,height:800}})
+ page.on('request',request=>{if(request.url().startsWith('https://maheb-maxcreate.github.io/'))console.log('Site request',request.resourceType(),new URL(request.url()).pathname)})
  console.log(profile)
  page.on('pageerror',e=>console.error(e.message))
  const version=fs.readFileSync('index.html','utf8').match(/FLIGHT SIMULATOR · ([\d.]+)/)[1]

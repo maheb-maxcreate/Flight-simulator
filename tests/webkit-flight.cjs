@@ -5,6 +5,7 @@ async function main(){
  const browser=await webkit.launch({headless:false})
  try{
  const page=await browser.newPage({viewport:{width:1024,height:768},deviceScaleFactor:2,isMobile:true,hasTouch:true})
+ page.on('request',request=>{if(request.url().startsWith('https://maheb-maxcreate.github.io/'))console.log('Site request',request.resourceType(),new URL(request.url()).pathname)})
  page.on('pageerror',e=>console.error(e.message))
  const version=fs.readFileSync('index.html','utf8').match(/FLIGHT SIMULATOR · ([\d.]+)/)[1]
  for(let i=0;i<10;i++){
