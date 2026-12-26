@@ -280,16 +280,12 @@ varying float depth;
 
 void main(){
  float distanceToEye=length(ground-observer.xz);
- if(sector.z>0.){
+ float opacity=1.;
+ if(sector.z>1.5){
  float station=dot(ground,trackAxis.xy)-trackAxis.z;
- float edge=min(abs(station-sector.x),abs(station-sector.y));
- if(edge<160.){
  float across=dot(ground,vec2(trackAxis.y,-trackAxis.x));
- station+=56.*sin(across*.009)+28.*sin(across*.037)+12.*sin(across*.071);
- vec2 sampleAt=floor(ground*.55);
- station+=100.*(fract(52.982*fract(dot(sampleAt,vec2(.06711056,.00583715))))-.5);
- }
- if(station<sector.x||station>=sector.y)discard;
+ float w=station-sector.y+21.*sin(across*.009)+9.*sin(across*.038);
+ opacity=1.-smoothstep(-60.,60.,w);
  }
  vec3 rgb=texture2D(tile,tex,-.54).rgb;float lum=dot(rgb,vec3(.2126,.7152,.0722));rgb=mix(vec3(lum),rgb,1.15);
  rgb=clamp((rgb-.4)*1.07+.376,0.,1.);
@@ -299,7 +295,7 @@ void main(){
  float fade=1.-smoothstep(.43,.5,max(abs(p.x-.5),abs(p.y-.5)));
  rgb*=1.-mix(mask.r,mask.g,dusk)*fade*(1.-storm)*vec3(.38,.335,.26);
  }
- rgb*=mix(vec3(1.015,1.,.975),vec3(.13,.18,.28),night);rgb*=mix(vec3(1.),vec3(1.04,.74,.57),dusk);rgb*=(1.-storm*.23)*shade(ground);float fogAmount=1.-exp(-max(depth,0.)/visibility);if(sector.z>0.)fogAmount=mix(fogAmount,1.,smoothstep(4800.,9400.,distanceToEye));gl_FragColor=vec4(mix(rgb,fog,fogAmount),1.);}
+ rgb*=mix(vec3(1.015,1.,.975),vec3(.13,.18,.28),night);rgb*=mix(vec3(1.),vec3(1.04,.74,.57),dusk);rgb*=(1.-storm*.23)*shade(ground);float fogAmount=1.-exp(-max(depth,0.)/visibility);if(sector.z>0.)fogAmount=mix(fogAmount,1.,smoothstep(4800.,9400.,distanceToEye));gl_FragColor=vec4(mix(rgb,fog,fogAmount),opacity);}
 `;
 const skyvert=`attribute vec2 p;varying vec2 uv;void main(){uv=p;gl_Position=vec4(p,0.99999,1.);}`;
 const skyfrag=`
@@ -901,17 +897,54 @@ function create(canvas){
  gl.bindBuffer(gl.ARRAY_BUFFER,buffers[name]);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(m.v),gl.DYNAMIC_DRAW);counts[name]=m.v.length/10;}
  function draw(name,mode=gl.TRIANGLES){const fixed=scene?.mesh[name];gl.bindBuffer(gl.ARRAY_BUFFER,fixed?.buffer||buffers[name]);for(let [n,size,off] of [['pos',3,0],['norm',3,12],['rgb',3,24],['mat',1,36]]){let loc=gl.getAttribLocation(world,n);gl.enableVertexAttribArray(loc);gl.vertexAttribPointer(loc,size,gl.FLOAT,false,40,off)}gl.drawArrays(mode,0,scene&&['airport','lights','city'].includes(name)?fixed?.count||0:counts[name]||0)}
  function disposeTile(v){if(v.buffer)gl.deleteBuffer(v.buffer);if(v.texture)gl.deleteTexture(v.texture)}
- function imageryMesh(entry,route,terrain){let geo=window.SkylineGeo,out=[],n=entry.packed?(entry.zoom===9?10:entry.zoom<15?12:6):entry.span?58:entry.zoom<11?36:entry.zoom<14?26:12,lift=entry.span?-25:entry.packed&&entry.zoom===9?-95:entry.packed&&entry.zoom<15?-4:entry.zoom===18?.65+2:entry.zoom*.13;function point(u,v){let [lat,lon]=geo.tileGeo(entry.rawX+u*(entry.span||1),entry.y+v*(entry.span||1),entry.zoom),p=geo.project(lat,lon,route.a);if(entry.stop)p=[p[0]+entry.stop.dx,p[1]+entry.stop.dz];else if(entry.arrival)p=route.short.toLocal(...p);return[p[0],(entry.packed&&entry.zoom===9?route.short.base:terrain(p[0],p[1]))+lift-2,p[1],u,v]}const grid=Array.from({length:n+1},(_,i)=>Array.from({length:n+1},(_,j)=>point(i/n,j/n)));const section=entry.packed?pack.zones[entry.sectorId]:null
+ function imageryMesh(entry,route,terrain){let geo=window.SkylineGeo,out=[],n=entry.packed?(entry.zoom===9?10:entry.zoom<15?12:entry.zoom===18?3:6):entry.span?58:entry.zoom<11?36:entry.zoom<14?26:12,lift=entry.span?-25:entry.packed&&entry.zoom===9?-95:entry.packed&&entry.zoom<15?-4:entry.zoom===18?.65+2:entry.zoom*.13;function point(u,v){let [lat,lon]=geo.tileGeo(entry.rawX+u*(entry.span||1),entry.y+v*(entry.span||1),entry.zoom),p=geo.project(lat,lon,route.a);if(entry.stop)p=[p[0]+entry.stop.dx,p[1]+entry.stop.dz];else if(entry.arrival)p=route.short.toLocal(...p);return[p[0],(entry.packed&&entry.zoom===9?route.short.base:terrain(p[0],p[1]))+lift-2,p[1],u,v]}const grid=Array.from({length:n+1},(_,i)=>Array.from({length:n+1},(_,j)=>point(i/n,j/n)));const section=entry.packed?pack.zones[entry.sectorId]:null
  const along=p=>route.short.station(p[0],p[2])
- for(let i=0;i<n;i++)for(let j=0;j<n;j++){let a=grid[i][j],b=grid[i+1][j],c=grid[i+1][j+1],d=grid[i][j+1];
+ const fringe=[]
+ function cut(poly,line,sign){
+ const result=[]
+ let a=poly.at(-1)
+ for(const b of poly){
+ const u=(along(a)-line)*sign,v=(along(b)-line)*sign
+ if((u<0)!==(v<0)){
+ const ratio=u/(u-v)
+ result.push(a.map((k,i)=>k+(b[i]-k)*ratio))
+ }
+ if(v>=0)result.push(b)
+ a=b
+ }
+ return result
+ }
+ function strip(points,left,right,buffer){
+ const trimmed=cut(cut(points,left,1),right,-1)
+ for(let k=2;k<trimmed.length;k++)buffer.push(...trimmed[0],...trimmed[k-1],...trimmed[k])
+ }
+ for(let i=0;i<n;i++)for(let j=0;j<n;j++){
+ const a=grid[i][j],b=grid[i+1][j],c=grid[i+1][j+1],d=grid[i][j+1]
  if(section){
  const A=along(a),B=along(b),C=along(c),D=along(d)
- if(Math.max(A,B,C,D)<section.limits[0]-170||Math.min(A,B,C,D)>section.limits[1]+170)continue
+ const lo=Math.min(A,B,C,D),hi=Math.max(A,B,C,D)
+ const [start,end]=section.limits,left=start-94,right=end-88
+ if(hi<left||lo>end+92)continue
+ if(hi>end-92&&entry.zoom===section.top){
+ strip([a,c,b],end-92,end+92,fringe)
+ strip([a,d,c],end-92,end+92,fringe)
  }
- out.push(...a,...c,...b,...a,...d,...c)}let center=grid[n/2][n/2],radius=0
+ if(lo>right)continue
+ if(lo<left||hi>right){
+ strip([a,c,b],left,right,out)
+ strip([a,d,c],left,right,out)
+ continue
+ }
+ }
+ out.push(...a,...c,...b,...a,...d,...c)
+ }
+ entry.count=out.length/5
+ entry.fringe=fringe.length/5
+ if(fringe.length)out.push(...fringe)
+ let center=grid[n>>1][n>>1],radius=0
  for(const row of grid)for(const p of row)radius=Math.max(radius,Math.hypot(p[0]-center[0],p[1]-center[1],p[2]-center[2]))
  entry.bounds={center,radius}
- entry.buffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,entry.buffer);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(out),gl.STATIC_DRAW);entry.count=out.length/5}
+ entry.buffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,entry.buffer);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(out),gl.STATIC_DRAW)}
  function pumpTiles(){while(activeLoads<6&&tileQueue.length){let e=tileQueue.shift();if(e.generation!==tileGeneration||e.status!=='queued')continue;e.status='loading';activeLoads++;let im=new Image(),timer,finished=false
  function release(){
  if(finished)return false
@@ -1074,7 +1107,7 @@ function create(canvas){
  if(zoom===18){
  const ct=lat>40.995&&lat<42.025&&lon>-73.57&&lon< -71.836
  const ma=lat>41.92&&lat<42.87&&lon> -73.42&&lon< -70
- if(!ct&&!ma)return
+ if(!ct&&!ma||ma&&lat>42.29&&lat<42.385&&lon> -71.036&&lon< -70.9)return
  src={id:ct?'CT ECO':'MassGIS',optional:true,url:(ct?'https://cteco.uconn.edu/ctraster/rest/services/images/Ortho_2023_tiled/ImageServer':'https://tiles.arcgis.com/tiles/hGdibHYSPO59RG1h/arcgis/rest/services/orthos2023/MapServer')+'/tile/18/'+y+'/'+col}
  }
  const e={...src,sectorId:job.zones.indexOf(z),packed:true,zoom,rawX:x,y,stop:z.stop,arrival:z.arrival,col}
@@ -1086,6 +1119,7 @@ function create(canvas){
  for(const p of z.points){
  const {lat,lon}=p,us=lat>=24&&lat<=50&&lon>=-125&&lon<=-66,fr=lat>48&&lat<49.6&&lon>1&&lon<3.7
  const top=us||fr?16:14
+ z.top=top
  if(us&&lat>40.995&&lat<42.87&&lon> -73.57&&lon< -70&&typeof window.fetch==='function'&&z.tiles.length<115){
  const [a,b]=geo.mercator(lat,lon,18)
  for(let j=Math.floor(b-.87);j<=Math.floor(b+.87);j++)for(let i=Math.floor(a-.87);i<=Math.floor(a+.87);i++)tile(18,i,j)
@@ -1326,7 +1360,7 @@ function create(canvas){
  for(let k of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(gl.TEXTURE_2D,k,gl.CLAMP_TO_EDGE)
  imageryMesh(underlay,route,terrain)
  }
- let entries=scene?neighborhood.flatMap(z=>z.tiles):updateTiles(s,route,terrain),ready=entries.filter(v=>v.status==='ready'&&(!scene||v.count)).sort((a,b)=>a.zoom-b.zoom)
+ let entries=scene?neighborhood.flatMap(z=>z.tiles):updateTiles(s,route,terrain),ready=entries.filter(v=>v.status==='ready'&&(!scene||v.count||v.fringe)).sort((a,b)=>a.zoom-b.zoom)
  for(const e of ready)if(!e.buffer)imageryMesh(e,route,terrain)
  if(scene||layerMask)ready.reverse()
  if(base)layerMask?ready.push(underlay):ready.unshift(underlay)
@@ -1344,6 +1378,16 @@ function create(canvas){
  }
  gl.polygonOffset(0,-1)
  let previous=-1
+ const edges=[]
+ const p=gl.getAttribLocation(imagery,'pos'),t=gl.getAttribLocation(imagery,'uv')
+ gl.enableVertexAttribArray(p);gl.enableVertexAttribArray(t)
+ function tilePass(e,offset,count){
+ gl.bindTexture(gl.TEXTURE_2D,e.texture)
+ gl.bindBuffer(gl.ARRAY_BUFFER,e.buffer)
+ gl.vertexAttribPointer(p,3,gl.FLOAT,false,20,0)
+ gl.vertexAttribPointer(t,2,gl.FLOAT,false,20,12)
+ gl.drawArrays(gl.TRIANGLES,offset,count)
+ }
  for(let e of ready){
  if(!visibleTile(e,uniform,scalar))continue
  if(scene&&Math.hypot(e.bounds.center[0]-uniform.eye[0],e.bounds.center[2]-uniform.eye[2])>e.bounds.radius+9700)continue
@@ -1357,8 +1401,23 @@ function create(canvas){
  }
  const level=e===underlay?1:e.zoom
  if(layerMask&&previous!==level){gl.stencilFunc(gl.GEQUAL,level,255);previous=level}
- gl.bindTexture(gl.TEXTURE_2D,e.texture);gl.bindBuffer(gl.ARRAY_BUFFER,e.buffer);let p=gl.getAttribLocation(imagery,'pos'),t=gl.getAttribLocation(imagery,'uv');gl.enableVertexAttribArray(p);gl.enableVertexAttribArray(t);gl.vertexAttribPointer(p,3,gl.FLOAT,false,20,0);gl.vertexAttribPointer(t,2,gl.FLOAT,false,20,12);gl.drawArrays(gl.TRIANGLES,0,e.count);gl.disableVertexAttribArray(p);gl.disableVertexAttribArray(t)}
+ if(e.count)tilePass(e,0,e.count)
+ if(e.fringe)edges.push(e)
+ }
  if(layerMask)gl.disable(gl.STENCIL_TEST)
+ if(edges.length){
+ gl.enable(gl.BLEND)
+ gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA)
+ gl.depthMask(false)
+ gl.disable(gl.DEPTH_TEST)
+ vec(imagery,'shadeArea',[0,0,0])
+ for(const e of edges){
+ vec(imagery,'sector',[...pack.zones[e.sectorId].limits,2])
+ tilePass(e,e.count,e.fringe)
+ }
+ gl.enable(gl.DEPTH_TEST);gl.depthMask(true);gl.disable(gl.BLEND)
+ }
+ gl.disableVertexAttribArray(p);gl.disableVertexAttribArray(t)
  gl.disable(gl.POLYGON_OFFSET_FILL)}
  let credits=new Set(base?.sources||[])
  for(let e of ready)if(e.id)credits.add(e.id==='NAIP'?'USGS NAIP':e.id==='NASA'?'NASA Blue Marble':e.id==='IGN'?'IGN Géoplateforme':e.id==='SENTINEL'?'Sentinel-2 / EOX':e.id)
