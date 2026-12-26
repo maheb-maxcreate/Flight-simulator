@@ -69,7 +69,9 @@ function test(){
  }
  keys.clear()
  mouseOn=true
- const goal=model.rotate*(route.short?1.84:1.16)
+ const final=route.short&&dist<3.4*nm&&model.rotate>95
+ if(final)s.flaps=s.spd<model.rotate*1.45?2:1
+ const goal=model.rotate*(route.short&&!final?1.84:1.16)
  const altitude=s.alt-v.elev-5
  const desired=Math.max(-8,Math.min(8,offset*.1))
  const wind=weathers[s.weather]

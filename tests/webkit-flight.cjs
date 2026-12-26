@@ -50,6 +50,7 @@ async function main(){
  assert.deepEqual(errors,[])
  assert.match(metrics,/· 0 frames without zoom 16/)
  assert.match(metrics,/· 0 failed captures/)
+ console.log('Checkpoint sizes',await page.locator('#shots canvas').evaluateAll(nodes=>nodes.map(c=>[c.width,c.height])))
  assert.match(result,/Stopped .*landing/)
  assert.equal(await page.locator('#shots canvas').count(),16)
  assert.match(result,/· 0 missing tiles · 0 new resources/)

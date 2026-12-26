@@ -2209,6 +2209,7 @@ function buildAirports(route,terrain,s,ends){let key=ends.join(',')+':'+route.a[
  upload('rotors',blades);draw('rotors')
  }
  }
+ let fastScale=1,fastChange=0,fastSpare=0,fastOver=0,fastActive=false
  let resolution=1,lastDraw=0,smoothed=16,resizeAt=0,headroom=0;let cityRoute=null,streets=[],trafficFrame=-1
 const centers={
  JFK:[40.7484,-73.9857,'Empire State Building','empire',1454],BOS:[42.3493,-71.075,'Hancock Tower','glass',790],
@@ -2971,13 +2972,13 @@ function monument(m,kind,x,y,z,h,code){
  function drawInset(s,route,terrain,stamp){
  const map=typeof document==='undefined'?null:document.getElementById('routeBackup')
  if(!map||map.hidden||!map.clientWidth||!map.clientHeight)return
- const w=Math.min(canvas.width,Math.round(map.clientWidth*(smoothed>65?1:1.35))),h=Math.min(canvas.height,Math.round(map.clientHeight*(smoothed>65?1:1.35)))
+ const w=Math.min(canvas.width,Math.round(map.clientWidth*(fastActive||smoothed>65?1:1.35))),h=Math.min(canvas.height,Math.round(map.clientHeight*(fastActive||smoothed>65?1:1.35)))
  const key=[scene?'chart':route.a[0]+route.b[0],w,h].join(':')
  if(key===insetKey&&!s.paused&&stamp-lastInset<(scene&&pack.chart&&!s.sharp?85:smoothed>80?1600:320))return
  insetKey=key;lastInset=stamp
  if(map.width!==w)map.width=w
  if(map.height!==h)map.height=h
- if(scene&&pack.chart&&(tablet||!s.sharp&&smoothed>24)&&drawChart(s,route,map,w,h))return
+ if(scene&&pack.chart&&(fastActive||tablet||!s.sharp&&smoothed>24)&&drawChart(s,route,map,w,h))return
  const a=route.bearing*R,k=.32,t=Math.sqrt(1-k*k)
  const height=clamp(3000+s.alt*.57,3000,7500)
  const forward=[sin(a)*k,-t,cos(a)*k],up=[sin(a)*t,k,cos(a)*t],right=[cos(a),0,-sin(a)]
@@ -3061,7 +3062,20 @@ function monument(m,kind,x,y,z,h,code){
  if(pack.lag>=(tablet?20:3)||blockedFrame)pack.cpu=true
  }
  const fast=scene&&(slowGPU||pack.cpu)&&pack.atlas?.far&&!s.sharp&&camera===1&&['clear','crosswind'].includes(s.weather)
- const w=canvas.clientWidth,h=canvas.clientHeight,d=fast?1:s.sharp?Math.min(Math.max(window.devicePixelRatio||1,1.2),2,Math.max(1,2560/w)):Math.min(window.devicePixelRatio||1,1.6,Math.max(1,1700/w))*resolution;if(w<3||h<3)return;if(canvas.width!==Math.round(w*d)||canvas.height!==Math.round(h*d)){canvas.width=Math.round(w*d);canvas.height=Math.round(h*d)}gl.viewport(0,0,canvas.width,canvas.height);
+ if(fast&&!fastActive){fastScale=1;fastChange=stamp+550;fastSpare=fastOver=0}
+ fastActive=!!fast
+ if(fast&&!s.paused){
+ fastOver=smoothed>28?fastOver+1:0
+ fastSpare=smoothed<20?fastSpare+1:0
+ if(stamp>=fastChange&&fastOver>=9&&fastScale>.8){
+ fastScale=Math.max(.8,fastScale-.1)
+ fastChange=stamp+1500;fastOver=0
+ }else if(stamp>=fastChange&&fastSpare>85&&fastScale<1){
+ fastScale=Math.min(1,fastScale+.1)
+ fastChange=stamp+2000;fastSpare=0
+ }
+ }
+ const w=canvas.clientWidth,h=canvas.clientHeight,d=fast?fastScale:s.sharp?Math.min(Math.max(window.devicePixelRatio||1,1.2),2,Math.max(1,2560/w)):Math.min(window.devicePixelRatio||1,1.6,Math.max(1,1700/w))*resolution;if(w<3||h<3)return;if(canvas.width!==Math.round(w*d)||canvas.height!==Math.round(h*d)){canvas.width=Math.round(w*d);canvas.height=Math.round(h*d)}gl.viewport(0,0,canvas.width,canvas.height);
 
  if(surface&&!fast){surface.hidden=true;surface.style.display='none'}
  if(fast){
@@ -3070,8 +3084,7 @@ function monument(m,kind,x,y,z,h,code){
  const el=document.getElementById('imageryCredit')
  if(el)el.textContent=pack.credit+' · OurAirports · Mapzen elevation'
  }
- smoothed=70
- if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h}
+
  }
  if(scene||!s.ramp&&!route.short&&geo)drawInset(s,route,terrain,stamp)
  let a=s.hdg*R,b=s.pitch*R,c=s.roll*R,external=camera===1,eye=[s.x,s.alt+5,s.z];

@@ -59,6 +59,7 @@ async function main(){
  assert.deepEqual(errors,[])
  assert.match(metrics,/· 0 frames without zoom 16/)
  assert.match(metrics,/· 0 failed captures/)
+ console.log('Checkpoint sizes',await page.locator('#shots canvas').evaluateAll(nodes=>nodes.map(c=>[c.width,c.height])))
  const fps=Number(report.match(/([.\d]+) FPS/)?.[1])
  const count=await page.locator('#shots button canvas').count()
  assert.match(report,/· 0 failed captures/)
