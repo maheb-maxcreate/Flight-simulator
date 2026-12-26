@@ -8,9 +8,11 @@ async function main(){
  page.on('pageerror',e=>console.error(e.message))
  const version=fs.readFileSync('index.html','utf8').match(/FLIGHT SIMULATOR · ([\d.]+)/)[1]
  const url='https://maheb-maxcreate.github.io/Flight-simulator/?flightcheck=JFK-BOS&build='+version
- for(let i=0;i<6;i++){
- await page.goto(url,{waitUntil:'domcontentloaded'})
+ for(let i=0;i<12;i++){
+ await page.goto(url+'&check='+Date.now(),{waitUntil:'domcontentloaded'})
  if(await page.getByText('FLIGHT SIMULATOR · '+version).isVisible())break
+ console.log('Waiting for Pages',await page.locator('.brand small').textContent({timeout:5000}))
+ await page.goto('about:blank')
  await new Promise(r=>setTimeout(r,15000))
  }
  await page.getByText('FLIGHT SIMULATOR · '+version).waitFor({timeout:5000})

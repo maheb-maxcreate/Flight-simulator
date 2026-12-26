@@ -944,7 +944,8 @@ function create(canvas){
  for(let j=n;j<pixels.length;j++){
  const k=j+offset
  if(!pixels[j])continue
- const t=clamp(((pixels.length-j)/1024+wave[j%1024])/overlap,0,1)
+ const progress=(map.height-(j>>10)-.5)/overlap
+ const t=clamp(progress+4*progress*(1-progress)*wave[j%1024]/overlap,0,1)
  data[k]=data[k]?blendColor(data[k],pixels[j],Math.round(t*t*(3-2*t)*256)):pixels[j]
  }
  map.width=1;z.strip=null
