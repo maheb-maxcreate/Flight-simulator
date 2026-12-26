@@ -757,7 +757,7 @@ function create(canvas){
  const program=(v,f)=>{let p=gl.createProgram();gl.attachShader(p,compile(gl.VERTEX_SHADER,v));gl.attachShader(p,compile(gl.FRAGMENT_SHADER,f));gl.linkProgram(p);if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(p));return p};
  const world=program(vert,frag),sky=program(skyvert,skyfrag),imagery=program(imageVert,imageFrag);
  const aniso=gl.getExtension('EXT_texture_filter_anisotropic')||gl.getExtension('WEBKIT_EXT_texture_filter_anisotropic'),filterLevel=aniso?Math.min(8,gl.getParameter(aniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT)):1;
- const buffers={rotors:gl.createBuffer(),city:gl.createBuffer(),cars:gl.createBuffer(),levers:gl.createBuffer(),cabin:gl.createBuffer(),terrain:gl.createBuffer(),airport:gl.createBuffer(),lights:gl.createBuffer(),plane:gl.createBuffer(),sky:gl.createBuffer()};
+ const buffers={stand:gl.createBuffer(),people:gl.createBuffer(),rotors:gl.createBuffer(),city:gl.createBuffer(),cars:gl.createBuffer(),levers:gl.createBuffer(),cabin:gl.createBuffer(),terrain:gl.createBuffer(),airport:gl.createBuffer(),lights:gl.createBuffer(),plane:gl.createBuffer(),sky:gl.createBuffer()};
  let counts={},terrainKey='',routeKey='',airplane={},airportCenter=null,tileCache=new Map(),tileQueue=[],activeLoads=0,tileGeneration=0,imageryRoute='',lastTileSet=[],lastImageryKey='',imageryStatus='',demVersion=0;
  gl.bindBuffer(gl.ARRAY_BUFFER,buffers.sky);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);
  const uniforms={};function u(prog,name){let k=(prog===world?'w':prog===sky?'s':'i')+name;return uniforms[k]??(uniforms[k]=gl.getUniformLocation(prog,name))}
@@ -1380,6 +1380,129 @@ function monument(m,kind,x,y,z,h,code){
  gl.activeTexture(gl.TEXTURE0)
  }
  let pausedFrame='',pausedAt=-Infinity
+ let standKey=''
+ function stand(type){
+ const [L,S,r,kind]=fleet[type],fighter=kind==='fighter',small=type==='trainer'||type==='twin',cargo=kind==='cargo',biz=kind==='private'
+ const axis=r*(fighter?2.01:cargo?1.53:small?1.99:biz?2.1:type==='b747'?2.05:2.04)
+ const z=L*(fighter?.264:small?.196:cargo?.305:biz?.245:.329)
+ const door=fighter?axis+r*.69:Math.max(1,axis-r*(small?.56:biz?.74:.36))
+ const x=-r*(fighter?.87:small?.97:cargo?.97:1.036),width=fighter?1.9:small?2.2:3.05
+ const steps=Math.ceil(door/.62),run=steps*(fighter?.37:.86),landing=x-(small||fighter?.8:2.3)
+ return {L,S,r,x,z,width,door,landing,run,steps,small,fighter,cargo}
+ }
+ function rampView(type,t,aspect){
+ const {z,x,door,run,landing,small}=stand(type)
+ const center=[landing-run*.57-2,door*.52+2.65,z]
+ const d=Math.max(16,door*1.58+10,(run+18)*.93/Math.min(1,aspect))
+ const a=.65+.14*Math.sin(.19*t),b=small?.12:.18
+ const forward=[sin(a)*cos(b),-sin(b),-cos(a)*cos(b)]
+ return {forward,right:[-cos(a),0,-sin(a)],up:[sin(a)*sin(b),cos(b),-cos(a)*sin(b)],eye:center.map((n,i)=>n-forward[i]*d)}
+ }
+ function drawRamp(type,q){
+ const {r,x,z,width,door,steps,landing,run,small,fighter,cargo}=stand(type)
+ const foot=landing-run,rise=door/steps,tread=run/steps
+ const coal=[.055,.075,.099],gold=[.96,.68,.13],steel=[.49,.55,.6],white=[.94,.94,.9],olive=[.235,.29,.19]
+ let mesh=new Mesh()
+ function rod(a,b,r,col){
+ const n=Math.max(.001,Math.hypot(...b.map((v,i)=>v-a[i]))),axis=b.map((v,i)=>(v-a[i])/n)
+ const ref=Math.abs(axis[1])>.94?[1,0,0]:[0,1,0]
+ const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]]
+ const u=cross(axis,ref),v=cross(axis,u),k=r/Math.hypot(...u)
+ const at=(p,t)=>p.map((h,i)=>h+k*(u[i]*cos(t)+v[i]*sin(t)))
+ for(let j=0;j<7;j++){let a0=j*2*Math.PI/7,a1=(j+1)*2*Math.PI/7;mesh.quad(at(a,a0),at(a,a1),at(b,a1),at(b,a0),col,11)}
+ }
+ const oval=(a,b,c,w,h,d,col)=>mesh.ellipsoid(a,b,c,w,h,d,col,11,9,6)
+ if(standKey!==type){
+ standKey=type
+ mesh.quad([-650,0,-650],[-650,0,650],[650,0,650],[650,0,-650],[.5,.51,.51],1,[0,1,0])
+ for(let i=-12;i<=12;i++){
+ mesh.box(i*22,0,-290,.06,.013,580,[.23,.24,.25],2)
+ mesh.box(-290,0,i*22,580,.014,.06,[.23,.24,.25],2)
+ }
+ for(let k of [-1,1])mesh.box(-100,0,z+k*4,100,.024,.28,gold,2)
+ mesh.box(158,0,-270,45,41,530,[.5,.61,.68],3)
+ mesh.box(156,41,-270,48,2,530,white,2)
+ for(let i=-250;i<260;i+=36)mesh.box(155,0,i,3,41,2,steel,2)
+ if(!fighter){
+ const h=small?3.5:Math.min(6.5,r*1.49)
+ mesh.box(x-.1,door,z-width/2,.15,h,width,coal,11)
+ mesh.box(x-.15,door,z-width/2-.08,.12,h,.11,white,11)
+ mesh.box(x-.15,door,z+width/2,.12,h,.11,white,11)
+ mesh.box(x-.16,door+h,z-width/2,.16,.12,width,white,11)
+ }
+ mesh.box(landing,door-.17,z-width/2,x-landing+.6,.17,width,steel,11)
+ for(let j=0;j<steps;j++){
+ const a=foot+tread*j,y=rise*(j+1)
+ mesh.box(a,y-.15,z-width/2,tread,.15,width,steel,11)
+ mesh.box(a-.01,y-.14,z-width/2,.065,.14,width,gold,11)
+ }
+ for(const side of [-1,1]){
+ const p=z+side*width*.5
+ rod([foot,0,p],[landing,door,p],.097,steel)
+ if(!small&&!fighter){
+ rod([foot,rise+3,p],[landing,door+3,p],.064,white)
+ rod([landing,door+3,p],[x,door+3,p],.064,white)
+ for(let i=0;i<=steps;i+=3)rod([foot+tread*i,rise*i,p],[foot+tread*i,rise*i+3.53,p],.055,steel)
+ rod([landing,0,p],[landing,door+3,p],.086,steel)
+ rod([landing,1,p],[foot+1,1,p],.11,steel)
+ for(let a of [landing,foot+1])oval(a,.43,p,.43,.43,.22,coal)
+ }else if(fighter)rod([foot,.9,p],[landing,door+1.2,p],.045,gold)
+ }
+ upload('stand',mesh)
+ }
+ vec(world,'origin',[0,0,0]);vec(world,'modelX',[1,0,0]);vec(world,'modelY',[0,1,0]);vec(world,'modelZ',[0,0,1])
+ draw('stand')
+ mesh=new Mesh()
+ const skins=[[.79,.54,.37],[.45,.26,.18],[.89,.68,.52],[.66,.4,.26]]
+ const jackets=[[.19,.45,.56],[.82,.37,.19],[.24,.33,.5],[.68,.6,.42],[.45,.21,.29],[.14,.41,.32]]
+ const path=13+run+x-landing+1.5
+ for(let i=0;i<q.count;i++){
+ const time=q.t-i*q.gap
+ if(time<0||time>q.walk)continue
+ const pilot=q.out?i===q.count-1:i===0,id=pilot?0:i+Number(q.out)
+ const dir=q.out?-1:1,dist=(q.out?1-time/q.walk:time/q.walk)*path
+ const px=foot-13+dist,py=clamp((px-foot)/run,0,1)*door,pz=z
+ const climb=px>foot&&px<landing,phase=dist*(climb?Math.PI/tread:1.3)
+ const size=pilot?1.01:.91+.03*(id%5),swing=sin(phase),bob=.053*Math.cos(phase*2)
+ const uniform=fighter||cargo
+ const shirt=pilot?(uniform?olive:white):jackets[id%6],pants=pilot?(uniform?olive:coal):[.11,.15+.038*(id%3),.23],skin=skins[id%4]
+ const fold=type==='trainer'?clamp((px-foot+3.5)/3.2,0,1):fighter?clamp((px-landing+.2)/1.6,0,1):0
+ const p=(a,b,c)=>{
+ const bend=fold*Math.max(0,b-2.9)
+ return [px+dir*a*size+bend*.46,py+(b-fold*Math.min(b/3,1)*.82-bend*.48)*size,pz+c*size]
+ }
+ const ball=(a,b,c,w,h,d,col)=>oval(...p(a,b+bob,c),w*size,h*size,d*size,col)
+ if(py<.08){
+ mesh.ellipsoid(px,.039,pz,.81,.012,.51,[.22,.23,.24],2,10,3)
+ mesh.quad([px-.24,.045,pz-.38],[px+3.71,.045,pz-2.93],[px+4.2,.045,pz-2.16],[px+.24,.045,pz+.38],[.29,.29,.3],2,[0,1,0])
+ }
+ ball(0,3.75,0,.49,.97,.72,shirt)
+ ball(0,3,0,.45,.39,.59,pants)
+ ball(.035,4.97,0,.415,.535,.382,skin)
+ ball(.405,4.93,0,.09,.105,.09,skin)
+ ball(-.065,5.22,0,.43,.32,.42,pilot?(uniform?olive:coal):[.14+.07*(id%4),.09,.063])
+ if(pilot){
+ ball(.25,5.22,0,.48,.065,.442,coal)
+ if(uniform)ball(.29,5.08,0,.21,.23,.42,pane)
+ else rod(p(.465,4.39+bob,0),p(.51,3.5+bob,0),.062,coal)
+ }
+ for(let side of [-1,1]){
+ const swingX=swing*side,leg=climb?.33:.92,raise=Math.max(0,side*cos(phase)*dir)*(climb?.54:.34)
+ const ankle=p(leg*swingX,.22+raise+(climb?leg*swingX*dir*rise/tread:0),side*.305)
+ const knee=p(.49*leg*swingX+.14+raise*.76+dir*fold*.58,1.57+raise*.51,side*.31)
+ rod(p(0,3.04+bob,side*.295),knee,.276,pants);rod(knee,ankle,.21,pants)
+ oval(...knee,.234,.245,.239,pants)
+ oval(ankle[0]+dir*.14,ankle[1],ankle[2],.422,.189,.215,coal)
+ const elbow=p(-.3*swingX-.09,3.49+bob,side*.765),hand=p(-.57*swingX+.18,2.81+bob,side*.774)
+ rod(p(0,4.27+bob,side*.565),elbow,.219,shirt)
+ rod(elbow,hand,.156,uniform?shirt:skin);oval(...hand,.156,.209,.154,skin)
+ if(pilot&&!uniform)ball(0,4.412,side*.51,.205,.057,.204,coal)
+ if(!pilot&&side===1&&id%2)mesh.box(hand[0]-.52,hand[1]-1.03,hand[2]-.19,1.04,.89,.38,coal,11)
+ }
+ }
+ upload('people',mesh);draw('people')
+ buildPlane({hdg:0,pitch:0,roll:0,gear:true,flaps:0,ground:true,alt:3.5,x:0,z:0,engine:false},type)
+ }
  function render(s,route,camera,type,terrain){
  const stamp=performance.now()
  const local=locationAt(route,s)
@@ -1420,10 +1543,21 @@ function monument(m,kind,x,y,z,h,code){
  }
  let night=s.weather==='night'?1:0,storm=s.weather==='rain'?1:s.weather==='fog'?.78:s.weather==='crosswind'?.20:0,visibility=s.weather==='fog'?6500:s.weather==='rain'?22000:night?36000:23000+45000*clamp((s.alt-terrain(s.x,s.z))/3200,0,1),cloud=s.weather==='rain'?.95:s.weather==='fog'?.94:s.weather==='crosswind'?.68:.43;
  let horizon=night?[.13,.17,.25]:storm>.6?[.55,.61,.65]:[.846,.873,.89],zenith=night?[.012,.024,.064]:storm>.6?[.26,.34,.43]:[.055,.26,.52],sun=night?[.20,.55,.81]:[.74,.42,.525],focal=1.54,aspect=canvas.width/canvas.height;
+ if(s.ramp){
+ const view=rampView(type,s.ramp.t,aspect)
+ eye=view.eye;forward=view.forward;right=view.right;up=view.up
+ sun=[-.57,.73,.38];focal=1.77
+ }
  gl.disable(gl.DEPTH_TEST);gl.disable(gl.BLEND);gl.clearColor(...horizon,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
  gl.useProgram(sky);for(let [n,v] of Object.entries({right,up,forward,sun,horizon,zenith,eye}))vec(sky,n,v);for(let [n,v] of Object.entries({time:s.time,aspect,focal,cloud,night,storm}))f(sky,n,v);gl.bindBuffer(gl.ARRAY_BUFFER,buffers.sky);let loc=gl.getAttribLocation(sky,'p');gl.enableVertexAttribArray(loc);gl.vertexAttribPointer(loc,2,gl.FLOAT,false,8,0);gl.drawArrays(gl.TRIANGLE_STRIP,0,4);gl.disableVertexAttribArray(loc);
  let size=fleet[type]||({jet:[103,91],twin:[72,76],trainer:[28,36]})[type],height=s.alt-terrain(s.x,s.z),shadowPos=[s.x-height*.85,s.z-height*.63,external&&height<260?size[0]:.001],shadowAxis=[sin(s.hdg*R),cos(s.hdg*R),external&&height<260?size[1]:.001]
  gl.clear(gl.DEPTH_BUFFER_BIT);gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);gl.useProgram(world);for(let [n,v] of Object.entries({eye,right,up,forward,sun,shadowPos,shadowAxis,fog:horizon}))vec(world,n,v);for(let [n,v] of Object.entries({aspect,focal,visibility,ambient:night?.23:storm>.5?.59:.54,night}))f(world,n,v);
+ if(s.ramp){
+ f(world,'sceneryFade',1);f(world,'lightsOn',0)
+ vec(world,'shadowPos',[0,0,size[0]]);vec(world,'shadowAxis',[0,1,size[1]])
+ drawRamp(type,s.ramp)
+ return
+ }
  const {ends,fade,near}=route.sceneryAt?.(route,s.x,s.z)??{ends:route.short?[Number(route.short.arrival(s.x,s.z))]:[0,1],fade:1}
  f(world,'sceneryFade',1)
  buildAirports(route,terrain,s,ends);if(window.SkylineGeo){drawImagery(s,route,terrain,{eye,right,up,forward,shadowPos,shadowAxis,fog:horizon},{aspect,focal,visibility,night,storm});gl.useProgram(world);for(let [n,v] of Object.entries({eye,right,up,forward,sun,shadowPos,shadowAxis,fog:horizon}))vec(world,n,v);for(let [n,v] of Object.entries({aspect,focal,visibility,ambient:night?.23:storm>.5?.59:.54,night,lightsOn:s.lights?1:0}))f(world,n,v)}f(world,'sceneryFade',fade);if(fade>0)draw('airport');
@@ -1441,7 +1575,7 @@ function monument(m,kind,x,y,z,h,code){
  draw('cabin');movingControls(s,type);draw('levers')
  }
  }
- return {render,controls}
+ return {render,controls,rampReady:true}
 }
 window.SkylineWorld={create,locationAt,ground,buildings,coverage(route,s){
  if(preparePhotos(route,s))return 'ready'
