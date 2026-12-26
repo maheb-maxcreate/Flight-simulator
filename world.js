@@ -954,6 +954,7 @@ function create(canvas){
  const a=(x-u)*256|0,b=(y-v)*256|0
  return blendColor(blendColor(data[i],data[i+1],a),blendColor(data[i+1024],data[i+1025],a),b)
  }
+ let shadeMask
  function fastView(s,route,type,cam){
  const {eye,right,up,forward}=cam,q=route.short,atlas=pack.atlas
  if(!surface){
@@ -967,7 +968,7 @@ function create(canvas){
  const w=canvas.width,h=canvas.height,g=surface.getContext('2d',{alpha:false,willReadFrequently:true})
  if(surface.width!==w||surface.height!==h||!frameData){
  surface.width=w;surface.height=h
- frameData=g.createImageData(w,h);depthBuffer=new Float32Array(w*h)
+ frameData=g.createImageData(w,h);depthBuffer=new Float32Array(w*h);shadeMask=new Uint8Array(w*h)
  }
  const out=new Uint32Array(frameData.data.buffer),Z=depthBuffer,f=h*.77,cx=w*.5,cy=h*.5
  Z.fill(0)
@@ -977,19 +978,34 @@ function create(canvas){
  const chart=pack.chart,far=atlas.far,tex=atlas.data,unit=atlas.unit
  const nearTop=atlas.top,farTop=chart.origin,step=chart.scale,nearEnd=tex.length/1024-1,farEnd=far.length/1024-1
  const haze=0xffe9dcd0
+ const agl=Math.max(0,s.alt-cam.ground)
+ const shade=agl<140?Math.round(115*(1-agl/140)):0
+ function skyLine(i,count,u,v,den){
+ const air=blendColor(haze,0xffaf632e,clamp(-den*442/f,0,256)|0)
+ if(den>-.035*f){out.fill(air,i,i+count);return}
+ const scale=-89/den,x0=(eye[0]*.011+s.time*.22)+(forward[0]*f+up[0]*v+right[0]*u)*scale
+ const y0=eye[2]*.011+(forward[2]*f+up[2]*v+right[2]*u)*scale
+ const gain=Math.min(1,(-den/f-.035)*5)
+ for(let j=0;j<count;j++){
+ const x=x0+j*right[0]*scale,y=y0+j*right[2]*scale,a=Math.floor(x),b=Math.floor(y)
+ const l=(b&511)*512,m=((b+1)&511)*512,r=a&511,t=(a+1)&511
+ const d=x-a,e=y-b
+ const noise=(pixels[l+r]*(1-d)+pixels[l+t]*d)*(1-e)+(pixels[m+r]*(1-d)+pixels[m+t]*d)*e
+ out[i+j]=blendColor(air,noise>158?0xfffcfafa:0xffede7e3,Math.max(0,Math.min(201,(noise-123)*4))*gain|0)
+ }
+ }
  for(let row=0;row<h;row++){
  const v=cy-row,dx=fx+ux*v,dy=fy+uy*v,dz=-forward[1]*f-up[1]*v
  let i=row*w
- if(dz+Math.abs(right[1])*cx<=H*f/25000){
- out.fill(blendColor(haze,0xffbe692c,clamp(-dz*400/f,0,256)|0),i,i+w)
+ if(Math.abs(right[1])<1e-7&&dz<=H*f/25000){
+ skyLine(i,w,-cx,v,dz)
  continue
  }
  const block=Math.abs(right[1])<1e-7?w:32
  for(let col=0;col<w;col+=block){
  const u=col-cx,N=Math.min(w-col,block),den=dz-u*right[1]
  if(den<=H*f/25000){
- const sky=blendColor(haze,0xffbe692c,clamp(-den*400/f,0,256)|0)
- out.fill(sky,i,i+N);i+=N;continue
+ skyLine(i,N,u,v,den);i+=N;continue
  }
  const r=H/den,t=H/Math.max(.01,den-N*right[1])
  let x=X+(dx+rx*u)*r,y=Y+(dy+ry*u)*r
@@ -1021,7 +1037,7 @@ function create(canvas){
  }
  }
  const temp=new Float64Array(12)
- let half,runwayY,runwayX,uxR,uyR,rxR,ryR,fxR,fyR,lengthR
+ let concrete,spacing,half,runwayY,runwayX,uxR,uyR,rxR,ryR,fxR,fyR,lengthR
  function triangle(ax,ay,az,bx,by,bz,cx,cy,cz,color,mat){
  if(by<ay){let x=ax,y=ay,z=az;ax=bx;ay=by;az=bz;bx=x;by=y;bz=z}
  if(cy<ay){let x=ax,y=ay,z=az;ax=cx;ay=cy;az=cz;cx=x;cy=y;cz=z}
@@ -1039,13 +1055,29 @@ function create(canvas){
  let z=a+(l-A)*delta
  for(let i=y*w+l,end=y*w+r;i<end;i++,z+=delta){
  if(z<Z[i])continue
+ if(mat===-3){
+ if(!shadeMask[i]){
+ shadeMask[i]=1
+ out[i]=blendColor(out[i],0xff21130c,shade)
+ }
+ continue
+ }
  Z[i]=z
  if(mat===-1){
  const k=1/(z*f),u=i-y*w-w*.5,v=h*.5-y
  const side=Math.abs(runwayX+(fxR+rxR*u+uxR*v)*k),station=runwayY+(fyR+ryR*u+uyR*v)*k,along=Math.min(station,lengthR-station)
- const paint=side<half&&(side>half-2||side<1.8&&along>400&&along%200<120||along>35&&along<170&&side>5&&side%12<6||along>900&&along<1050&&side>half*.4&&side<half*.72)
- const grain=((Math.floor(side*5)*1759^Math.floor(along*5)*3793)&15)-7
- out[i]=paint?0xffd5d9d8:color+65537*grain+256*grain
+ const mark=along/500|0,track=side-Math.min(half*.43,34)+2.5
+ const bars=mark>0&&mark<=6&&mark!==2&&along<lengthR*.5-370&&along-mark*500<75&&track>=0&&track<(mark<2?24:mark<5?16:8)&&track%8<5
+ const paint=bars||Math.abs(side-half+3)<1.55||side<1.5&&along>410&&(station-410)%200<120||along>55&&along<205&&side>spacing*.38&&side<half-spacing*.55&&(side-spacing*.35)%spacing<spacing*.54||Math.abs(along-1000)<75&&Math.abs(side-Math.min(half*.61,49))<10
+ const lateral=runwayX+(fxR+rxR*u+uxR*v)*k
+ const hash=(Math.floor(lateral*4)*374761393^Math.floor(station*4)*668265263)
+ const grain=(((hash^(hash>>>13))&31)-15)*Math.min(.58,z*43)
+ const slab=((Math.floor(lateral/20)*37^Math.floor(station/22)*13)&7)-3
+ const seam=z>.0028&&(side%20<.095||concrete&&station%22<.11)
+ const lane=Math.max(0,1-Math.abs(side-11)*.092)*Math.min(1,(along-230)/580,(3240-along)/1800)
+ const rubber=lane>0?lane*(12+((Math.floor(lateral*3)*73^Math.floor(station*.011)*51)&31)):0
+ const tint=grain+slab*(concrete?1.35:.42)+(seam?-22:0)-rubber+Math.max(0,1-z*170)*15
+ out[i]=(paint?0xffccd6d9:concrete?0xff747a7d:0xff514e4b)+65793*(tint|0)
  }else if(mat===3&&z>.00042){
  const x=i-y*w-w*.5
  const level=H+(up[1]*(h*.5-y)+forward[1]*f+right[1]*x)/(z*f)
@@ -1067,6 +1099,10 @@ function create(canvas){
  x=s.x-eye[0]+a*px[0]+b*py[0]+c*pz[0]
  y=s.alt+planeCache.offset-eye[1]+a*px[1]+b*py[1]+c*pz[1]
  z=s.z-eye[2]+a*px[2]+b*py[2]+c*pz[2]
+ if(plane===2){
+ const dy=Math.max(0,y+eye[1]-cam.ground)
+ x-=dy*.91;z-=dy*.57;y=cam.ground+1.62-eye[1]
+ }
  }
  const d=x*forward[0]+y*forward[1]+z*forward[2]
  T[n++]=x*right[0]+y*right[1]+z*right[2]
@@ -1081,10 +1117,10 @@ function create(canvas){
  T[1]>dy*T[2]&&T[4]>dy*T[5]&&T[7]>dy*T[8]||
  T[1]<-dy*T[2]&&T[4]<-dy*T[5]&&T[7]<-dy*T[8])continue
  }
- const mat=data[k+9]
+ const mat=plane===2?-3:data[k+9]
  if(mat===-1){
  const vx=data[k+10]-data[k],vz=data[k+12]-data[k+2]
- half=data[k+5];lengthR=data[k+6]
+ half=data[k+5];lengthR=data[k+6];concrete=data[k+7];spacing=half/(half>88?8.5:half>60?6.5:4.5)
  const second=data[k+13]>0
  const dx=second?(data[k+10]-data[k+20])/lengthR:vx/lengthR,dz=second?(data[k+12]-data[k+22])/lengthR:vz/lengthR
  const u=eye[0]-data[k],v=eye[2]-data[k+2]
@@ -1139,13 +1175,21 @@ function create(canvas){
  const u=Math.round(cx+(x*right[0]+y*right[1]+z*right[2])*f/d),v=Math.round(cy-(x*up[0]+y*up[1]+z*up[2])*f/d)
  if(u<1||v<1||u>=w-1||v>=h-1)continue
  const i=u+v*w
- if(1/d>=Z[i])out[i]=out[i+1]=out[i+w]=out[i+w+1]=0xff2625ff
+ if(1/d>=Z[i]){
+ const glow=Math.min(136,38000/d)|0
+ for(const offset of [-1,1,-w,w])out[i+offset]=blendColor(out[i+offset],0xff3834ff,glow)
+ out[i]=0xff474aff
+ }
  }
  }
  const key=[type,s.gear,s.flaps,s.ground].join()
  if(key!==planeCache.key){
  const m=new Mesh()
  planeCache={key,...planeGeometry(m,type,{...s,lite:true}),data:new Float32Array(m.v)}
+ }
+ if(shade){
+ shadeMask.fill(0)
+ mesh(planeCache.data,0,planeCache.data.length,2)
  }
  mesh(planeCache.data,0,planeCache.data.length,true)
  g.putImageData(frameData,0,0)
@@ -2853,7 +2897,7 @@ function monument(m,kind,x,y,z,h,code){
  let night=s.weather==='night'?1:0,storm=s.weather==='rain'?1:s.weather==='fog'?.78:s.weather==='crosswind'?.20:0,visibility=s.weather==='fog'?6500:s.weather==='rain'?22000:night?36000:23000+45000*clamp((s.alt-terrain(s.x,s.z))/3200,0,1),cloud=s.weather==='rain'?.95:s.weather==='fog'?.94:s.weather==='crosswind'?.68:.43;
  let horizon=night?[.13,.17,.25]:storm>.6?[.55,.61,.65]:[.846,.873,.89],zenith=night?[.012,.024,.064]:storm>.6?[.26,.34,.43]:[.055,.26,.52],sun=night?[.20,.55,.81]:[.74,.42,.525],focal=1.54,aspect=canvas.width/canvas.height;
  if(fast){
- fastView(s,route,type,{eye,right,up,forward,aspect,focal})
+ fastView(s,route,type,{eye,right,up,forward,aspect,focal,ground:terrain(s.x,s.z)})
  return
  }
  const dusk=s.weather==='sunset'?1:0

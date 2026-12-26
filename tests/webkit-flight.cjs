@@ -28,6 +28,12 @@ async function main(){
  }
  if(await page.locator('#check.finished').isVisible()){
  await page.locator('#shots').screenshot({path:'checkpoints.png'})
+ const shots=page.locator('#shots button')
+ await shots.first().click()
+ await shots.first().locator('canvas').screenshot({path:'departure.png'})
+ await shots.first().click()
+ await shots.last().click()
+ await shots.last().locator('canvas').screenshot({path:'arrival.png'})
  assert.match(result,/Stopped .*landing/)
  assert.equal(await page.locator('#shots canvas').count(),16)
  assert.match(result,/· 0 missing tiles · 0 new resources/)

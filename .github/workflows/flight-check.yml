@@ -26,7 +26,10 @@ jobs:
         if: always()
         with:
           name: flight-check-${{ matrix.profile }}
-          path: checkpoints.png
+          path: |
+            checkpoints.png
+            departure.png
+            arrival.png
           retention-days: 3
   ipad:
     runs-on: macos-15-intel
