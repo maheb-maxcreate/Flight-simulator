@@ -8,6 +8,12 @@ permissions:
   contents: read
 jobs:
   check:
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [desktop, tablet]
+    env:
+      PROFILE: ${{ matrix.profile }}
     runs-on: ubuntu-latest
     timeout-minutes: 14
     steps:
@@ -19,11 +25,11 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: flight-check
+          name: flight-check-${{ matrix.profile }}
           path: checkpoints.png
           retention-days: 3
   ipad:
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 16
     steps:
       - uses: actions/checkout@v4

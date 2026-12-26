@@ -4,7 +4,10 @@ const fs=require('node:fs')
 async function main(){
  const browser=await chromium.launch({channel:'chrome',headless:true,args:['--enable-unsafe-swiftshader']})
  try{
- const page=await browser.newPage({viewport:{width:1280,height:800}})
+ const tablet=process.env.PROFILE==='tablet'
+ const profile=tablet?'Chrome touch 1024 × 768 @2x':'Chrome desktop 1280 × 800'
+ const page=await browser.newPage(tablet?{viewport:{width:1024,height:768},deviceScaleFactor:2,hasTouch:true,isMobile:true}:{viewport:{width:1280,height:800}})
+ console.log(profile)
  page.on('pageerror',e=>console.error(e.message))
  const version=fs.readFileSync('index.html','utf8').match(/FLIGHT SIMULATOR · ([\d.]+)/)[1]
  const url='https://maheb-maxcreate.github.io/Flight-simulator/?flightcheck=JFK-BOS&build='+version
@@ -36,7 +39,7 @@ async function main(){
  const fps=Number(report.match(/([.\d]+) FPS/)?.[1])
  const count=await page.locator('#shots button canvas').count()
  assert.match(report,/· 0 failed captures/)
- if(process.env.GITHUB_STEP_SUMMARY)fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY,'JFK to BOS · '+version+' · 1280 × 800 Chrome\n\n'+report+'\n\n'+count+' captures\n')
+ if(process.env.GITHUB_STEP_SUMMARY)fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY,'JFK to BOS · '+version+' · '+profile+'\n\n'+report+'\n\n'+count+' captures\n')
  assert.match(report,/Stopped .*landing/)
  assert.equal(count,16)
  assert.match(report,/· 0 missing tiles · 0 new resources/)

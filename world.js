@@ -902,13 +902,14 @@ function roof(m,pts,y,col){
 function create(canvas){
  const gl=canvas.getContext('webgl',{alpha:false,stencil:true,antialias:false,powerPreference:'high-performance',preserveDrawingBuffer:false});
  if(!gl)return null;
+ const tablet=typeof navigator!=='undefined'&&navigator.maxTouchPoints>0&&typeof window!=='undefined'&&window.devicePixelRatio>=1.5
  const debugGPU=gl.getExtension('WEBGL_debug_renderer_info')
  const slowGPU=!!(debugGPU&&/swiftshader|llvmpipe|software rasterizer|lavapipe|softpipe/i.test(gl.getParameter(debugGPU.UNMASKED_RENDERER_WEBGL)))
  const software=slowGPU||typeof canvas.after==="function"&&(typeof navigator==='undefined'||!navigator.maxTouchPoints||!navigator.deviceMemory||navigator.deviceMemory>=4)
  let surface,frameData,depthBuffer,planeCache={}
  function addStrip(job,z,img,x,y,a,b,c,d,e){
  const {scale,origin}=job.chart
- const unit=Math.max(1,Math.ceil((job.route.short.length+22000)/48000*2)/2)
+ const unit=Math.max(1,Math.ceil((job.route.short.length+22000)/(tablet?32000:48000)*2)/2)
  const start=Math.floor(Math.max(-6000,z.limits[0]-540)/unit)
  const end=Math.ceil(Math.min(job.route.short.length+14000,z.limits[1]+540)/unit)
  if(!z.strip){
@@ -1269,7 +1270,7 @@ function create(canvas){
  const lo=Math.min(A,B,C,D),hi=Math.max(A,B,C,D)
  const [start,end]=section.limits,left=start-540,right=end-518
  if(hi<left||lo>end+534)continue
- if(hi>end-534&&entry.zoom===section.top){
+ if(hi>end-534&&(entry.zoom===section.top||entry.zoom===18&&layerMask)){
  strip([a,c,b],end-534,end+534,fringe)
  strip([a,d,c],end-534,end+534,fringe)
  }
@@ -1406,7 +1407,7 @@ function create(canvas){
  const zoneId=p=>p.stop?'stop'+p.stop.index:p.arrival?'in':'out'
  function prepChart(route){
  if(typeof document==='undefined')return null
- const q=route.short,scale=Math.max(16,(q.length+24000)/7600)
+ const q=route.short,scale=Math.max(8,(q.length+24000)/7300)
  const map=document.createElement('canvas')
  map.width=1024;map.height=Math.ceil((q.length+24000)/scale)
  const pen=map.getContext('2d')
@@ -1484,6 +1485,15 @@ function create(canvas){
  const id=[zoom,x,y].join('/'),n=2**zoom
  if(seen.has(id)||y<0||y>=n)return
  seen.add(id)
+ if(z.stop&&zoom>=14){
+ let lo=Infinity,hi=-Infinity
+ for(const u of [x,x+1])for(const v of [y,y+1]){
+ const [a,b]=geo.project(...geo.tileGeo(u,v,zoom),route.a)
+ const station=q.station(a+z.stop.dx,b+z.stop.dz)
+ lo=Math.min(lo,station);hi=Math.max(hi,station)
+ }
+ if(hi<z.limits[0]-560||lo>z.limits[1]+560)return
+ }
  const col=((x%n)+n)%n,[lat,lon]=geo.tileGeo(col+.5,y+.5,zoom)
  let src=geo.tileSource(lat,lon,zoom,col,y)
  if(src.id==='SENTINEL')src.url=satellite(zoom,col,y)
@@ -1506,7 +1516,8 @@ function create(canvas){
  z.top=top
  if(us&&lat>40.995&&lat<42.87&&lon> -73.57&&lon< -70&&typeof window.fetch==='function'&&z.tiles.length<115){
  const [a,b]=geo.mercator(lat,lon,18)
- for(let j=Math.floor(b-.87);j<=Math.floor(b+.87);j++)for(let i=Math.floor(a-.87);i<=Math.floor(a+.87);i++)tile(18,i,j)
+ const radius=tablet?1:1.14
+ for(let j=Math.floor(b-radius);j<=Math.floor(b+radius);j++)for(let i=Math.floor(a-radius);i<=Math.floor(a+radius);i++)tile(18,i,j)
  }
  for(const [level,radius] of [[9,.68],[top-2,1.24],[top,1.48]]){
  const [x,y]=geo.mercator(lat,lon,level)
@@ -1775,7 +1786,11 @@ function create(canvas){
  function useZone(route,p,s){
  scene=pack.byId.get(zoneId(p))
  const d=route.short.station(s.x,s.z)
- neighborhood=pack.zones.filter(z=>d>=z.limits[0]-10500&&d<=z.limits[1]+10500)
+ const first=route.short.region(d-10500),last=route.short.region(d+10500)
+ if(pack.first===first&&pack.last===last)return
+ pack.first=first;pack.last=last
+ neighborhood=pack.zones.slice(first,last+1)
+ pack.resident=neighborhood.flatMap(z=>z.tiles.filter(e=>e.status==='ready'&&(e.count||e.fringe))).sort((a,b)=>a.zoom-b.zoom)
  route.landmarks=neighborhood.flatMap(z=>z.landmarks)
  streets=neighborhood.flatMap(z=>z.streets)
  }
@@ -1813,7 +1828,7 @@ function create(canvas){
  for(let k of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(gl.TEXTURE_2D,k,gl.CLAMP_TO_EDGE)
  imageryMesh(underlay,route,terrain)
  }
- let entries=scene?neighborhood.flatMap(z=>z.tiles):updateTiles(s,route,terrain),ready=entries.filter(v=>v.status==='ready'&&(!scene||v.count||v.fringe)).sort((a,b)=>a.zoom-b.zoom)
+ let ready=scene?pack.resident.slice():updateTiles(s,route,terrain).filter(v=>v.status==='ready').sort((a,b)=>a.zoom-b.zoom)
  for(const e of ready)if(!e.buffer)imageryMesh(e,route,terrain)
  if(scene||layerMask)ready.reverse()
  if(base)layerMask?ready.push(underlay):ready.unshift(underlay)
@@ -1873,10 +1888,20 @@ function create(canvas){
  gl.depthMask(false)
  gl.disable(gl.DEPTH_TEST)
  vec(imagery,'shadeArea',[0,0,0])
+ if(layerMask){
+ gl.enable(gl.STENCIL_TEST)
+ gl.clear(gl.STENCIL_BUFFER_BIT)
+ previous=-1
+ }
  for(const e of edges){
+ if(layerMask&&e.zoom!==previous){
+ gl.stencilFunc(gl.GEQUAL,e.zoom,255)
+ previous=e.zoom
+ }
  vec(imagery,'sector',[...pack.zones[e.sectorId].limits,2])
  tilePass(e,e.count,e.fringe)
  }
+ if(layerMask)gl.disable(gl.STENCIL_TEST)
  gl.enable(gl.DEPTH_TEST);gl.depthMask(true);gl.disable(gl.BLEND)
  }
  gl.disableVertexAttribArray(p);gl.disableVertexAttribArray(t)
@@ -1966,7 +1991,7 @@ function buildAirports(route,terrain,s,ends){let key=ends.join(',')+':'+route.a[
  upload('airport',m);upload('lights',l)
  }
  function buildPlane(s,type){
- const lite=!s.sharp&&smoothed>95&&!s.ramp&&s.time>0
+ const lite=!s.sharp&&smoothed>(tablet?29:95)&&!s.ramp&&s.time>0
  const key=[type,s.gear,s.flaps,s.ground,lite].join(':')
  if(key!==airplane.key){
  const m=new Mesh()
@@ -1992,7 +2017,7 @@ function buildAirports(route,terrain,s,ends){let key=ends.join(',')+':'+route.a[
  upload('rotors',blades);draw('rotors')
  }
  }
- let resolution=1,lastDraw=0,smoothed=16;let cityRoute=null,streets=[],trafficFrame=-1
+ let resolution=1,lastDraw=0,smoothed=16,resizeAt=0,headroom=0;let cityRoute=null,streets=[],trafficFrame=-1
 const centers={
  JFK:[40.7484,-73.9857,'Empire State Building','empire',1454],BOS:[42.3493,-71.075,'Hancock Tower','glass',790],
  ORD:[41.8789,-87.6359,'Willis Tower','willis',1451],DCA:[38.8895,-77.0353,'Washington Monument','obelisk',555],
@@ -2676,7 +2701,7 @@ function monument(m,kind,x,y,z,h,code){
  function drawChart(s,route,map,w,h){
  const {map:sheet,scale,origin}=pack.chart,q=route.short
  const side=(s.x-q.ox)*q.uz-(s.z-q.oz)*q.ux,station=q.station(s.x,s.z)
- const span=clamp(5100+s.alt*.65,5100,12500),k=w/span
+ const span=clamp(5100+s.alt*.65,5100,Math.min(12500,scale*980)),k=w/span
  const x=512+side/scale,y=origin-station/scale
  const cx=w*.5,cy=h*.58,sx=x-cx/(k*scale),sy=y-cy/(k*scale)
  if(sx<0||sy<0||sx+span/scale>sheet.width||sy+h/(k*scale)>sheet.height)return false
@@ -2707,12 +2732,12 @@ function monument(m,kind,x,y,z,h,code){
  const map=typeof document==='undefined'?null:document.getElementById('routeBackup')
  if(!map||map.hidden||!map.clientWidth||!map.clientHeight)return
  const w=Math.min(canvas.width,Math.round(map.clientWidth*(smoothed>65?1:1.35))),h=Math.min(canvas.height,Math.round(map.clientHeight*(smoothed>65?1:1.35)))
- const key=[scene?.key||route.a[0]+route.b[0],w,h].join(':')
+ const key=[scene?'chart':route.a[0]+route.b[0],w,h].join(':')
  if(key===insetKey&&!s.paused&&stamp-lastInset<(scene&&pack.chart&&!s.sharp?85:smoothed>80?1600:320))return
  insetKey=key;lastInset=stamp
  if(map.width!==w)map.width=w
  if(map.height!==h)map.height=h
- if(scene&&pack.chart&&!s.sharp&&smoothed>45&&drawChart(s,route,map,w,h))return
+ if(scene&&pack.chart&&(tablet||!s.sharp&&smoothed>24)&&drawChart(s,route,map,w,h))return
  const a=route.bearing*R,k=.32,t=Math.sqrt(1-k*k)
  const height=clamp(3000+s.alt*.57,3000,7500)
  const forward=[sin(a)*k,-t,cos(a)*k],up=[sin(a)*t,k,cos(a)*t],right=[cos(a),0,-sin(a)]
@@ -2777,7 +2802,14 @@ function monument(m,kind,x,y,z,h,code){
  }else{pausedFrame='';pausedAt=-Infinity}
  const blockedFrame=lastDraw&&stamp-lastDraw>240&&smoothed>35
  if(!s.paused&&lastDraw&&stamp>lastDraw){smoothed=.85*smoothed+.15*Math.min(250,stamp-lastDraw)
- if(smoothed>29){
+ if(tablet){
+ headroom=smoothed<20?headroom+1:0
+ if(stamp>=resizeAt&&(smoothed>26||headroom>90)){
+ const cap=Math.min(1.6,Math.max(1,1700/canvas.clientWidth))
+ resolution=clamp(resolution+(smoothed>26?-.125:.0625),1/cap,1)
+ resizeAt=stamp+950;headroom=0
+ }
+ }else if(smoothed>29){
  const cap=Math.min(window.devicePixelRatio||1,1.6,Math.max(1,1700/canvas.clientWidth))
  const minScale=1
  resolution=Math.max(minScale/cap,resolution-(smoothed>100?.16:.06))
@@ -2786,7 +2818,7 @@ function monument(m,kind,x,y,z,h,code){
  lastDraw=s.paused?0:stamp
  if(scene&&pack.atlas?.far&&!s.sharp&&!s.paused&&camera===1){
  pack.lag=smoothed>38?(pack.lag||0)+1:0
- if(pack.lag>=3||blockedFrame)pack.cpu=true
+ if(pack.lag>=(tablet?20:3)||blockedFrame)pack.cpu=true
  }
  const fast=scene&&(slowGPU||pack.cpu)&&pack.atlas?.far&&!s.sharp&&camera===1&&['clear','crosswind'].includes(s.weather)
  const w=canvas.clientWidth,h=canvas.clientHeight,d=fast?1:s.sharp?Math.min(Math.max(window.devicePixelRatio||1,1.2),2,Math.max(1,2560/w)):Math.min(window.devicePixelRatio||1,1.6,Math.max(1,1700/w))*resolution;if(w<3||h<3)return;if(canvas.width!==Math.round(w*d)||canvas.height!==Math.round(h*d)){canvas.width=Math.round(w*d);canvas.height=Math.round(h*d)}gl.viewport(0,0,canvas.width,canvas.height);
@@ -2835,7 +2867,7 @@ function monument(m,kind,x,y,z,h,code){
  const floor=clamp(Math.floor((horizonY+1)*canvas.height*.5)-2,0,canvas.height)
  gl.enable(gl.SCISSOR_TEST);gl.scissor(0,floor,canvas.width,canvas.height-floor)
  }
- gl.useProgram(sky);f(sky,"fastSky",smoothed>60?1:0);gl.uniform1i(u(sky,"cloudField"),2);for(let [n,v] of Object.entries({right,up,forward,sun,horizon,zenith,eye}))vec(sky,n,v);for(let [n,v] of Object.entries({time:s.time,aspect,focal,cloud,night,storm,dusk}))f(sky,n,v);gl.bindBuffer(gl.ARRAY_BUFFER,buffers.sky);let loc=gl.getAttribLocation(sky,'p');gl.enableVertexAttribArray(loc);gl.vertexAttribPointer(loc,2,gl.FLOAT,false,8,0);gl.drawArrays(gl.TRIANGLE_STRIP,0,4);gl.disableVertexAttribArray(loc);
+ gl.useProgram(sky);f(sky,"fastSky",tablet&&!s.sharp||smoothed>60?1:0);gl.uniform1i(u(sky,"cloudField"),2);for(let [n,v] of Object.entries({right,up,forward,sun,horizon,zenith,eye}))vec(sky,n,v);for(let [n,v] of Object.entries({time:s.time,aspect,focal,cloud,night,storm,dusk}))f(sky,n,v);gl.bindBuffer(gl.ARRAY_BUFFER,buffers.sky);let loc=gl.getAttribLocation(sky,'p');gl.enableVertexAttribArray(loc);gl.vertexAttribPointer(loc,2,gl.FLOAT,false,8,0);gl.drawArrays(gl.TRIANGLE_STRIP,0,4);gl.disableVertexAttribArray(loc);
  if(clipSky)gl.disable(gl.SCISSOR_TEST)
  let size=fleet[type]||({jet:[103,91],twin:[72,76],trainer:[28,36]})[type],height=s.alt-terrain(s.x,s.z),shadowPos=[s.x-height*sun[0]/Math.max(.24,sun[1]),s.z-height*sun[2]/Math.max(.24,sun[1]),external&&height<260?size[0]:.001],shadowAxis=[sin(s.hdg*R),cos(s.hdg*R),external&&height<260?size[1]:.001]
  gl.clear(gl.DEPTH_BUFFER_BIT);gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);gl.useProgram(world);for(let [n,v] of Object.entries({eye,right,up,forward,sun,shadowPos,shadowAxis,fog:horizon}))vec(world,n,v);for(let [n,v] of Object.entries({aspect,focal,visibility,ambient:night?.23:dusk?.41:storm>.5?.59:.54,night}))f(world,n,v);
@@ -2852,7 +2884,7 @@ function monument(m,kind,x,y,z,h,code){
  if(route.runways?.length){
  if(!scene)cityBlocks(route,terrain,ends,near)
  if(near?.length&&!ends.length)f(world,'sceneryFade',1)
- cityPass=!!scene&&!s.sharp&&smoothed>55
+ cityPass=!!scene&&!s.sharp&&(tablet||smoothed>40)
  if(cityPass){
  gl.useProgram(urban)
  for(const [n,v] of Object.entries({eye,right,up,forward,sun,fog:horizon}))vec(urban,n,v)
