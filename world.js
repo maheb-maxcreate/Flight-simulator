@@ -183,16 +183,28 @@ void main(){
  }else if(material>4.5&&material<5.5){
   c*=.63+.42*n(vpos.xz*.46)+.32*n(vpos.xz*.075);
   c+=vec3(.034,.04,.046);}
+ else if(material>2.15&&material<2.35){
+ vec2 roof=vpos.xz;
+ float grain=n(roof*.71)-.5;
+ float joint=min(abs(mod(roof.x,16.)-8.),abs(mod(roof.y,24.)-12.));
+ float seam=1.-smoothstep(.035,.19,joint);
+ c*=.96+.13*grain+.17*(n(roof*.06)-.5)-seam*.28;
+ c+=vec3(.06,.065,.075);
+ }
  else if(material>2.5&&material<3.5){
   vec2 uv=vec2(dot(vpos.xz,vec2(-vn.z,vn.x)),vpos.y);
-  vec2 grid=uv/vec2(6.5,13.);
+  float small=step(.51,color.r);
+ vec2 grid=uv/vec2(mix(6.5,10.8,small),mix(13.,10.5,small));
   vec2 local=fract(grid);
   float tint=h(floor(grid));
   float band=smoothstep(.16,.21,local.y)*(1.-smoothstep(.86,.94,local.y));
   float pane=band*smoothstep(.0,.045,local.x)*step(abs(vn.y),.6);
+  pane*=mix(1.,smoothstep(.12,.18,local.x)*(1.-smoothstep(.68,.74,local.x)),small);
   vec3 ray=normalize(eye-vpos);
   float sheen=pow(1.-abs(dot(ray,normalize(vn))),3.);
-  vec3 glass=mix(vec3(.115,.193,.249),vec3(.63,.755,.825),.15+sheen*.7+.16*tint+.11*local.y);
+  vec3 glass=mix(vec3(.075,.132,.176),vec3(.67,.76,.84),.12+sheen*.65+.23*tint+.15*local.y);
+  glass*=.75+.25*smoothstep(.0,.05,local.x);
+  c*=.88+.12*n(uv*.24);
   glass=mix(glass,vec3(1.,.78,.39),night*step(.63,tint));
   c=mix(c,glass,pane);
   c=mix(c,mix(color,vec3(.21,.33,.41),.62),smoothstep(850.,2600.,depth));
@@ -763,12 +775,27 @@ function buildings(route,s,features){
  structureKey=key;activeScene=route;structureRevision++
 }
 function roof(m,pts,y,col){
- let cx=0,cz=0
- for(let i=0;i<pts.length-1;i++){cx+=pts[i][0];cz+=pts[i][1]}
- const mid=[cx/(pts.length-1),y,cz/(pts.length-1)]
- for(let i=1;i<pts.length;i++){
- const [a,b]=pts[i-1],[c,d]=pts[i]
- m.tri([a,y,b],[c,y,d],mid,col,2,[0,1,0])
+ const points=pts.slice(0,-1)
+ const area=points.reduce((sum,[x,z],i)=>{
+ const q=points[(i+1)%points.length]
+ return sum+x*q[1]-z*q[0]
+ },0)
+ const sign=Math.sign(area)
+ const turn=(a,b,c)=>sign*((b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]))
+ const v=p=>[p[0],y,p[1]]
+ while(points.length>=3){
+ let found=false
+ for(let j=0;j<points.length;j++){
+ const a=points[(j+points.length-1)%points.length],b=points[j],c=points[(j+1)%points.length]
+ const t=turn(a,b,c)
+ if(t<-.00001)continue
+ if(t>.00001){
+ if(points.some(p=>p!==a&&p!==b&&p!==c&&turn(a,b,p)>=0&&turn(b,c,p)>=0&&turn(c,a,p)>=0))continue
+ m.tri(v(a),v(b),v(c),col,2.25,[0,1,0])
+ }
+ points.splice(j,1);found=true;break
+ }
+ if(!found)break
  }
 }
 function create(canvas){
@@ -814,7 +841,7 @@ function create(canvas){
  gl.bindBuffer(gl.ARRAY_BUFFER,buffers[name]);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(m.v),gl.DYNAMIC_DRAW);counts[name]=m.v.length/10;}
  function draw(name,mode=gl.TRIANGLES){const fixed=scene?.mesh[name];gl.bindBuffer(gl.ARRAY_BUFFER,fixed?.buffer||buffers[name]);for(let [n,size,off] of [['pos',3,0],['norm',3,12],['rgb',3,24],['mat',1,36]]){let loc=gl.getAttribLocation(world,n);gl.enableVertexAttribArray(loc);gl.vertexAttribPointer(loc,size,gl.FLOAT,false,40,off)}gl.drawArrays(mode,0,scene&&['airport','lights','city'].includes(name)?fixed?.count||0:counts[name]||0)}
  function disposeTile(v){if(v.buffer)gl.deleteBuffer(v.buffer);if(v.texture)gl.deleteTexture(v.texture)}
- function imageryMesh(entry,route,terrain){let geo=window.SkylineGeo,out=[],n=entry.packed?(entry.zoom===9?10:entry.zoom<15?12:6):entry.span?58:entry.zoom<11?36:entry.zoom<14?26:12,lift=entry.span?-25:entry.packed&&entry.zoom===9?-95:entry.packed&&entry.zoom<15?-4:entry.zoom*.13;function point(u,v){let [lat,lon]=geo.tileGeo(entry.rawX+u*(entry.span||1),entry.y+v*(entry.span||1),entry.zoom),p=geo.project(lat,lon,route.a);if(entry.stop)p=[p[0]+entry.stop.dx,p[1]+entry.stop.dz];else if(entry.arrival)p=route.short.toLocal(...p);return[p[0],terrain(p[0],p[1])+lift-2,p[1],u,v]}const grid=Array.from({length:n+1},(_,i)=>Array.from({length:n+1},(_,j)=>point(i/n,j/n)));for(let i=0;i<n;i++)for(let j=0;j<n;j++){let a=grid[i][j],b=grid[i+1][j],c=grid[i+1][j+1],d=grid[i][j+1];out.push(...a,...c,...b,...a,...d,...c)}entry.buffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,entry.buffer);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(out),gl.STATIC_DRAW);entry.count=out.length/5}
+ function imageryMesh(entry,route,terrain){let geo=window.SkylineGeo,out=[],n=entry.packed?(entry.zoom===9?10:entry.zoom<15?12:6):entry.span?58:entry.zoom<11?36:entry.zoom<14?26:12,lift=entry.span?-25:entry.packed&&entry.zoom===9?-95:entry.packed&&entry.zoom<15?-4:entry.zoom===18?.65+2:entry.zoom*.13;function point(u,v){let [lat,lon]=geo.tileGeo(entry.rawX+u*(entry.span||1),entry.y+v*(entry.span||1),entry.zoom),p=geo.project(lat,lon,route.a);if(entry.stop)p=[p[0]+entry.stop.dx,p[1]+entry.stop.dz];else if(entry.arrival)p=route.short.toLocal(...p);return[p[0],terrain(p[0],p[1])+lift-2,p[1],u,v]}const grid=Array.from({length:n+1},(_,i)=>Array.from({length:n+1},(_,j)=>point(i/n,j/n)));for(let i=0;i<n;i++)for(let j=0;j<n;j++){let a=grid[i][j],b=grid[i+1][j],c=grid[i+1][j+1],d=grid[i][j+1];out.push(...a,...c,...b,...a,...d,...c)}entry.buffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,entry.buffer);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(out),gl.STATIC_DRAW);entry.count=out.length/5}
  function pumpTiles(){while(activeLoads<6&&tileQueue.length){let e=tileQueue.shift();if(e.generation!==tileGeneration||e.status!=='queued')continue;e.status='loading';activeLoads++;let im=new Image(),timer,finished=false
  function release(){
  if(finished)return false
@@ -973,6 +1000,12 @@ function create(canvas){
  let src=geo.tileSource(lat,lon,zoom,col,y)
  if(src.id==='SENTINEL')src.url=satellite(zoom,col,y)
  if(lat>48&&lat<49.6&&lon>1&&lon<3.7&&zoom>=15)src={id:'IGN',url:'https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=ORTHOIMAGERY.ORTHOPHOTOS&STYLE=normal&FORMAT=image/jpeg&TILEMATRIXSET=PM&TILEMATRIX='+zoom+'&TILEROW='+y+'&TILECOL='+col}
+ if(zoom===18){
+ const ct=lat>40.995&&lat<42.025&&lon>-73.57&&lon< -71.836
+ const ma=lat>41.92&&lat<42.87&&lon> -73.42&&lon< -70
+ if(!ct&&!ma)return
+ src={id:ct?'CT ECO':'MassGIS',optional:true,url:(ct?'https://cteco.uconn.edu/ctraster/rest/services/images/Ortho_2023_tiled/ImageServer':'https://tiles.arcgis.com/tiles/hGdibHYSPO59RG1h/arcgis/rest/services/orthos2023/MapServer')+'/tile/18/'+y+'/'+col}
+ }
  const e={...src,packed:true,zoom,rawX:x,y,stop:z.stop,arrival:z.arrival,col}
  const cached=keep.get(z.key+'/'+id)
  if(cached)Object.assign(e,cached)
@@ -982,6 +1015,10 @@ function create(canvas){
  for(const p of z.points){
  const {lat,lon}=p,us=lat>=24&&lat<=50&&lon>=-125&&lon<=-66,fr=lat>48&&lat<49.6&&lon>1&&lon<3.7
  const top=us||fr?16:14
+ if(us&&lat>40.995&&lat<42.87&&lon> -73.57&&lon< -70&&typeof window.fetch==='function'&&z.tiles.length<115){
+ const [a,b]=geo.mercator(lat,lon,18)
+ for(let j=Math.floor(b-.87);j<=Math.floor(b+.87);j++)for(let i=Math.floor(a-.87);i<=Math.floor(a+.87);i++)tile(18,i,j)
+ }
  for(const [level,radius] of [[9,.88],[top-2,1.04],[top,1.48]]){
  const [x,y]=geo.mercator(lat,lon,level)
  for(let j=Math.floor(y-radius);j<=Math.floor(y+radius);j++)
@@ -1009,7 +1046,13 @@ function create(canvas){
  for(const {e} of job.queue)if(e.id==='USGS'&&e.zoom===16&&focus.has(e.rawX+'/'+e.y)&&upgrades<64){
  const edge=20037508.342789244,span=edge*2/65536,x=e.col*span-edge,y=edge-e.y*span
  const box=[x,y-span,x+span,y].map(n=>n.toFixed(3)).join(',')
- e.detailURL='https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPImagery/ImageServer/exportImage?bbox='+box+'&bboxSR=3857&imageSR=3857&size=1024,1024&format=jpg&bandIds=0,1,2&interpolation=RSP_BilinearInterpolation&f=image'
+ const [lat,lon]=geo.tileGeo(e.col+.5,e.y+.5,16)
+ const ny=lon> -74.1&&lon< -73.6&&lat>40.5&&lat<41
+ const ri=lon> -71.84&&lon< -71.2&&lat>41.3&&lat<41.91
+ if(!ny&&!ri&&lat>41&&lat<42.87&&lon> -73.57&&lon< -70)continue
+ e.detailSource=ny?'NYS ITS':ri?'RIGIS':'NAIP'
+ const service=ny?'https://orthos.its.ny.gov/arcgis/rest/services/wms/Latest/MapServer/export':ri?'https://maps.edc.uri.edu/rigis/rest/services/IMG/RI_202108_RGB_3in_web/ImageServer/exportImage':'https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPPlus/ImageServer/exportImage'
+ e.detailURL=service+'?bbox='+encodeURIComponent(box)+'&bboxSR=3857&imageSR=3857&size=1024%2C1024&format=jpg&f=image'
  upgrades++
  }
  job.samples=samples
@@ -1047,13 +1090,18 @@ function create(canvas){
  }
  async function fillTile(job,e){
  let img
- if(e.detailURL&&(job.photoFailures||0)<4){
+ const failures=job.photoFailures??={}
+ const service=e.detailSource||e.id
+ if(e.optional&&failures[service]>=6)return
+ if(e.detailURL&&!(failures[service]>=4)){
  img=await packedPhoto(e.detailURL)
- if(img?.width===1024&&img.height===1024){e.id='NAIP';job.photoFailures=0}
- else{img=null;job.photoFailures=(job.photoFailures||0)+1}
+ if(img?.width===1024&&img.height===1024){e.id=e.detailSource;failures[service]=0}
+ else{img=null;failures[service]=(failures[service]||0)+1}
  }
  if(job.cancelled)return
  if(!img)img=await packedPhoto(e.url)
+ if(e.optional&&!img){failures[service]=(failures[service]||0)+1;return}
+ if(e.optional)failures[service]=0
  if(!img&&!job.cancelled){
  if(e.zoom<=9){
  if(e.id==='USGS'){
@@ -1187,7 +1235,7 @@ function create(canvas){
  if(base)ready.unshift(underlay)
  if(ready.length){gl.useProgram(imagery);for(let [n,v] of Object.entries(uniform))vec(imagery,n,v);for(let [n,v] of Object.entries(scalar))f(imagery,n,v);gl.uniform1i(u(imagery,'tile'),0);gl.activeTexture(gl.TEXTURE0);gl.enable(gl.POLYGON_OFFSET_FILL);for(let e of ready){gl.polygonOffset(0,-1);gl.bindTexture(gl.TEXTURE_2D,e.texture);gl.bindBuffer(gl.ARRAY_BUFFER,e.buffer);let p=gl.getAttribLocation(imagery,'pos'),t=gl.getAttribLocation(imagery,'uv');gl.enableVertexAttribArray(p);gl.enableVertexAttribArray(t);gl.vertexAttribPointer(p,3,gl.FLOAT,false,20,0);gl.vertexAttribPointer(t,2,gl.FLOAT,false,20,12);gl.drawArrays(gl.TRIANGLES,0,e.count);gl.disableVertexAttribArray(p);gl.disableVertexAttribArray(t)}gl.disable(gl.POLYGON_OFFSET_FILL)}
  let credits=new Set(base?.sources||[])
- for(let e of ready)if(e.id)credits.add(e.id==='NAIP'?'USGS NAIP':e.id==='NASA'?'NASA Blue Marble':e.id==='IGN'?'IGN Géoplateforme':e.id==='USGS'?'USGS':'Sentinel-2 / EOX')
+ for(let e of ready)if(e.id)credits.add(e.id==='NAIP'?'USGS NAIP':e.id==='NASA'?'NASA Blue Marble':e.id==='IGN'?'IGN Géoplateforme':e.id==='SENTINEL'?'Sentinel-2 / EOX':e.id)
  let source=Array.from(credits).join(' · ')||'Loading aerial imagery'
  if(source!==imageryStatus){imageryStatus=source;let el=document.getElementById('imageryCredit');if(el)el.textContent=source+' · OurAirports · Mapzen elevation'}
  }
@@ -1545,7 +1593,13 @@ function monument(m,kind,x,y,z,h,code){
  if(a===c&&b===d)continue
  m.quad([a,lo,b],[c,lo,d],[c,top,d],[a,top,b],face,3)
  }
- const tone=.25+random(seed,4)*.39
+ if(h>37&&pts.length<30){
+ for(let i=1;i<pts.length;i++){
+ const [u,v]=pts[i-1],[a,b]=pts[i]
+ m.quad([u,top-.6,v],[a,top-.6,b],[a,top+2.25,b],[u,top+2.25,v],[.81,.79,.72],2)
+ }
+ }
+ const tone=.42+random(seed,4)*.46
  const shade=[tone*1.03,tone,tone*.96]
  if(h<36&&pts.length===5){
  const [a,b,c,d]=pts,mid=(p,q)=>[(p[0]+q[0])*.5,top+6,(p[1]+q[1])*.5]
