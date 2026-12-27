@@ -30,6 +30,7 @@ async function main(){
  }
  if(await page.locator('#check.finished').isVisible()){
  assert.equal(await page.evaluate(()=>prepared.warmFrames),5)
+ assert(await page.evaluate(()=>prepared.zones.every(z=>!z.trees||z.crowns.length===z.trees*5)))
  await page.locator('#shots').screenshot({path:'checkpoints.png'})
  const shots=page.locator('#shots button')
  assert(await page.evaluate(()=>audit.gaps===0&&s.landed&&!s.ap&&!s.nav))

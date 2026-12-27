@@ -993,7 +993,10 @@ function create(canvas){
  const p=pixels[i],l=channel[i]
  if(!p||l<30||l>220||(i&1023)<1||(i&1023)>1022)continue
  const detail=4*l-channel[i-1024]-channel[i+1024]-channel[i-1]-channel[i+1]
- const adj=Math.min(15,Math.max(-15,detail*.19))|0
+ const radius=z.top===14?Math.min(16,Math.ceil(31/unit)):3
+ const wide=i>radius*1024&&i<pixels.length-radius*1024&&(i&1023)>radius&&(i&1023)<1023-radius
+ const local=wide?4*l-channel[i-radius]-channel[i+radius]-channel[i-radius*1024]-channel[i+radius*1024]:0
+ const adj=Math.min(18,Math.max(-18,detail*.18+local*.117))|0
  if(adj)pixels[i]=0xff000000|clamp((p&255)+adj,0,255)|(clamp(((p>>8)&255)+adj,0,255)<<8)|(clamp(((p>>16)&255)+adj,0,255)<<16)
  }
  }
@@ -1347,7 +1350,7 @@ function create(canvas){
  const part=zone.mesh[key]
  if(!part?.cpu)return
  citySurface=key==='city'
- for(const batch of part.batches){
+ for(const batch of part.cpuBatches){
  const {center,radius}=batch.bounds
  if(Math.hypot(center[0]-eye[0],center[2]-eye[2]) >radius+(batch.fixture?Math.min(f*.81,450):citySurface?7300:5700)||!visibleTile(batch,cam,cam))continue
  mesh(part.cpu,batch.offset*10,(batch.offset+batch.count)*10,false)
@@ -1362,7 +1365,7 @@ function create(canvas){
  const land=(h[i]+dx*(h[i+1]-h[i]))*(1-dy)+(h[i+81]+dx*(h[i+82]-h[i+81]))*dy
  return 1-clamp(land*clamp((H-130)/210,0,1)/Math.max(300,H),-.3,.36)
  }
- const seas=pack.oceans
+ const seas=pack.oceans.filter(v=>Y>=v[0]-25500&&Y<=v[1]+25500)
  const drift=s.time*6,shimmer=s.time*11
  function wave(x,y,fog){
  const u=(x*.42+y*.18+drift)|0,v=(y*1.49-x*.32-shimmer)|0
@@ -1382,7 +1385,7 @@ function create(canvas){
  skyLine(i,w,-cx,v,dz)
  continue
  }
- const block=Math.abs(right[1])<1e-7?relief?48:w:24
+ const block=Math.abs(right[1])<1e-7?relief?(H<480?92:56):w:24
  for(let col=0;col<w;col+=block){
  const u=col-cx,N=Math.min(w-col,block),den=dz-u*right[1]
  if(den<=H*f/25000){
@@ -1402,9 +1405,13 @@ function create(canvas){
  const end=i+N
  if(seas.length){
  const y1=y+sy*N
- const crossing=seas.find(([lo,hi])=>Math.max(y,y1)>lo-260&&Math.min(y,y1)<hi+260)
+ let crossing
+ for(let index=0;index<seas.length;index++){
+ const range=seas[index]
+ if(Math.max(y,y1)>range[0]-260&&Math.min(y,y1)<range[1]+260){crossing=range;break}
+ }
  if(crossing){
- const [lo,hi]=crossing
+ const lo=crossing[0],hi=crossing[1]
  for(let j=0;i<end;i++,j++){
  if(Z[i])continue
  const Xp=x+sx*j,Yp=y+sy*j
@@ -1447,8 +1454,33 @@ function create(canvas){
  }
  }
  }
+ function forest(trees){
+ for(let j=0;j<trees.length;j+=5){
+ const x=trees[j]-eye[0],y=trees[j+1]-eye[1],z=trees[j+2]-eye[2]
+ const d=x*forward[0]+y*forward[1]+z*forward[2]
+ if(d<1||d>6900)continue
+ const px=cx+(x*right[0]+y*right[1]+z*right[2])*f/d,py=cy-(x*up[0]+y*up[1]+z*up[2])*f/d
+ const r=trees[j+3]*f/d,R=r*1.18
+ if(px+r<0||px-r>=w||py+R<0||py-R>=h)continue
+ const light=blendColor(trees[j+4],haze,clamp((d-1400)*.019,0,135)|0)
+ const dark=blendColor(light,0xff121b0c,82),bright=blendColor(light,0xff9ab593,49)
+ for(let row=Math.max(0,Math.ceil(py-R));row<=Math.min(h-1,py+R);row++){
+ const dy=(row-py)/R,half=r*Math.sqrt(1-dy*dy)
+ const left=Math.max(0,Math.ceil(px-half)),end=Math.min(w,Math.ceil(px+half))
+ const depth=1/Math.max(1,d-half*d/f)
+ for(let col=left;col<end;col++){
+ const i=row*w+col
+ if(Z[i]>=depth)continue
+ Z[i]=depth
+ const v=(col-px)*.43/r+dy+grit[(col&255)+((row&255)<<8)]*.023
+ out[i]=v<-.45?bright:v>.24?dark:light
+ }
+ }
+ }
+ }
  for(const zone of neighborhood){
  structuresFor(zone,'city')
+ if(zone.crowns)forest(zone.crowns)
  if(!inset&&zone.streets?.length){
  const end=movingTraffic(zone.streets,s,eye,forward)
  if(end)mesh(trafficVertices,0,end,false)
@@ -1562,7 +1594,12 @@ function create(canvas){
  if(baking){
  const buffer=gl.createBuffer()
  const {array,batches}=partition(name,m.v)
- baking.mesh[name]={buffer,cpu:software?array:null,count:m.v.length/10,batches}
+ let low=null
+ if(software&&name==='city'&&baking.leaves){
+ const [start,end]=baking.leaves
+ low=partition(name,m.v.slice(0,start).concat(m.v.slice(end)))
+ }
+ baking.mesh[name]={buffer,cpu:software?low?.array||array:null,cpuBatches:low?.batches||batches,count:m.v.length/10,batches}
  gl.bindBuffer(gl.ARRAY_BUFFER,buffer)
  gl.bufferData(gl.ARRAY_BUFFER,array,gl.STATIC_DRAW)
  return
@@ -2020,7 +2057,8 @@ function create(canvas){
  for(let y=1;y<255;y++)for(let i=y*256+1,end=i+254;i<end;i++){
  const l=light[i],v=light[i-1],w=light[i+1],u=light[i-256],t=light[i+256]
  const diff=(4*l-u-t-v-w)*.176
- const gain=Math.max(-15,Math.min(15,diff))
+ const band=y>=3&&y<253&&(i&255)>=3&&(i&255)<253?(4*l-light[i-3]-light[i+3]-light[i-768]-light[i+768])*.088:0
+ const gain=Math.max(-20,Math.min(20,diff+band))
  const j=i*4
  a[j]+=gain;a[j+1]+=gain;a[j+2]+=gain
  }
@@ -2114,7 +2152,7 @@ function create(canvas){
  const tex=gl.createTexture()
  if(!tex)throw Error('Unable to allocate scenery texture')
  gl.bindTexture(gl.TEXTURE_2D,tex)
- const filtered=e.zoom===18?featherPhoto(job,e,img):e.zoom>=16?enhance(img):img
+ const filtered=e.zoom===18?featherPhoto(job,e,img):e.zoom>=14?enhance(img):img
  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGB,gl.RGB,gl.UNSIGNED_SHORT_5_6_5,filtered)
  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR)
  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE)
@@ -2840,6 +2878,7 @@ function monument(m,kind,x,y,z,h,code){
  segments++
  }
  }
+ const start=m.v.length,trees=[]
  let count=0
  for(const pts of zone.wood){
  const xs=pts.map(v=>v[0]),zs=pts.map(v=>v[1])
@@ -2854,10 +2893,12 @@ function monument(m,kind,x,y,z,h,code){
  if(!inside)continue
  const y=terrain(x,z),seed=random(x,z),r=10+seed*13
  const c=[.135+.104*seed,.226+.13*random(z,x),.098+.075*seed]
+ trees.push(x,y+1.12*r,z,r,0xff000000|(255*c[0])|(255*c[1]<<8)|(255*c[2]<<16))
  m.ellipsoid(x,y+1.12*r,z,r,r*1.26,r*.94,c,2,5,3)
  count++
  }
  }
+ if(count){zone.leaves=[start,m.v.length];zone.crowns=new Float64Array(trees)}
  zone.trees=count
  }
  function cityBlocks(route,terrain,ends,near=[]){
@@ -3396,9 +3437,9 @@ function monument(m,kind,x,y,z,h,code){
  if(fast&&!s.paused){
  fastOver=smoothed>28?fastOver+1:0
  fastSpare=smoothed<20?fastSpare+1:0
- if(stamp>=fastChange&&fastOver>=9&&fastScale>.8){
+ if(stamp>=fastChange&&fastOver>=6&&fastScale>.8){
  fastScale=Math.max(.8,fastScale-.1)
- fastChange=stamp+1500;fastOver=0
+ fastChange=stamp+650;fastOver=0
  }else if(stamp>=fastChange&&fastSpare>85&&fastScale<1){
  fastScale=Math.min(1,fastScale+.1)
  fastChange=stamp+2000;fastSpare=0
