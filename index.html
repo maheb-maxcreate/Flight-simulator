@@ -97,7 +97,7 @@ body.flightLock{overflow:hidden}
 @media(max-width:700px){#shots{grid-template-columns:repeat(3,1fr)}}
 </style></head>
 <body>
-<header class="top"><div class="brand"><span class="mark">✈</span><div>SKYLINE FLIGHT<small>FLIGHT SIMULATOR · 3.31.0</small></div></div><nav class="nav" aria-label="Main navigation"><button data-page="flight" class="active">Flight deck</button><button data-page="planner">Free flight</button><button data-page="training">Flight academy</button><button data-page="keys">Controls</button></nav><span class="pill" id="topStatus">● READY TO FLY</span></header>
+<header class="top"><div class="brand"><span class="mark">✈</span><div>SKYLINE FLIGHT<small>FLIGHT SIMULATOR · 3.31.1</small></div></div><nav class="nav" aria-label="Main navigation"><button data-page="flight" class="active">Flight deck</button><button data-page="planner">Free flight</button><button data-page="training">Flight academy</button><button data-page="keys">Controls</button></nav><span class="pill" id="topStatus">● READY TO FLY</span></header>
 <main id="flight" class="shell">
 <section><div class="stage" id="stage"><div id="check" hidden><a href="./">Manual flight</a><strong id="checkTitle">JFK → BOS · Test replay</strong><div id="checkStats"></div><div id="shots" hidden></div></div><button id="exitStage" hidden>Exit fullscreen</button><div id="miniMap" hidden></div><div id="report" hidden role="dialog" aria-labelledby="reportTitle"><div class="eyebrow" id="reportTag"></div><h2 id="reportTitle"></h2><p id="reportBody"></p><p id="reportDetail"></p><button class="primary" id="reportGo"></button><button id="retrySchool">Retry</button><button id="backSchool">Academy</button></div>
 <div id="coach" hidden><button id="retryCoach">Retry</button><b id="coachText"></b><span id="coachData"></span><small id="coachPower"></small><div id="schoolPad"><button id="schoolAction">E Start</button><button data-hold="Digit9">9 −</button><button data-hold="Digit0">0 +</button><button id="schoolIdle">Idle</button><button data-hold="ArrowLeft">←</button><button data-hold="ArrowDown">↓ Up</button><button data-hold="ArrowUp">↑ Down</button><button data-hold="ArrowRight">→</button><button id="schoolPause">Pause</button></div><div class="progress"><i id="coachBar"></i></div></div>
@@ -168,7 +168,7 @@ const syllabus=[9,0,1,10,11,7,2,3,4,5,6,8,12]
 const tips=[
  'E starts the engine. B releases the brake. Hold 0 for full power. At 58 kt hold ↓ until airborne. Release briefly to lower pitch. Above 350 ft press Shift+F and climb past 850 ft.',
  'Climb from 2,690 ft with ↓, release near 3,000 ft. Stay within 200 ft, under 250 ft/min and under 10° of bank for 40 seconds. Try 48% power. Use short taps of ↓ to climb or ↑ to descend.',
- 'Watch the runway drift. Bank toward the centerline with ← or →, then level out. Correct the heading with Q or Z. Brake with B after touchdown.',
+ 'Bank toward the centerline with ← or →, then level out. After touchdown press B and tap Q to steer left or Z to steer right. Follow the runway centerline until stopped.',
  'Keep the two red rows evenly spaced around the nose. Check altitude often. Reduce power with 9 and ease the nose up just before touchdown.',
  'Descend from 3,340 ft with ↑. Hold 3,000 ft for 40 seconds in rain. Use small pitch corrections and let the vertical speed settle. Avoid chasing each gust.',
  'Use the flight instruments. If the runway is right of you, gently bank right. If high, reduce power. Follow the red lights when visible.',
@@ -788,8 +788,11 @@ function rolloutHint(){
  if(!r)return action
  const a=r.heading*rad
  const left=Math.max(0,r.groundLength-(s.x-r.tx)*Math.sin(a)-(s.z-r.tz)*Math.cos(a))
+ const offset=(r.tx-s.x)*Math.cos(a)-(r.tz-s.z)*Math.sin(a)
+ const correction=diff(r.heading,s.hdg)+clamp(offset*.12,-6,6)
+ const cue=s.spd>10&&Math.abs(correction)>2?(correction>0?' · Z right':' · Q left'):''
  const urgent=left<s.spd*s.spd*nm/108000+s.spd*nm/3600
- return (urgent&&!braking?'Brake now · B':action)+' · '+Math.floor(left/10)*10+' ft left'
+ return (urgent&&!braking?'Brake now · B':action)+' · '+Math.floor(left/10)*10+' ft left'+cue
 }
 function approachHint(){
  if(s.touchdown&&s.ground)return rolloutHint()

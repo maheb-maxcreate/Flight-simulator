@@ -66,7 +66,14 @@ function test(browser=false){
  const dist=(v.tx-s.x)*Math.sin(angle)+(v.tz-s.z)*Math.cos(angle)
  const offset=(v.tx-s.x)*Math.cos(angle)-(v.tz-s.z)*Math.sin(angle)
  if(s.ground){
- if(s.touchdown){if(!s.brake)toggle('brake');keys.clear();return}
+ if(s.touchdown){
+ if(!s.brake)toggle('brake')
+ keys.clear()
+ mouseX=mouseY=0
+ const steer=diff(v.heading,s.hdg)+clamp(offset*.12,-6,6)
+ if(Math.abs(steer)>.45)keys.add(steer>0?'KeyZ':'KeyQ')
+ return
+ }
  if(s.spd>=model.rotate)keys.add('ArrowDown')
  return
  }
@@ -136,7 +143,7 @@ function test(browser=false){
  }
  let total=0,errors={},samples={},times={}
  for(const a of airports.slice(0,+env.LIMIT||28))for(const b of airports)if(a!==b)for(const type of Object.keys(aircrafts)){
- setup({dep:a[0],arr:b[0],aircraft:type,weather:'clear',start:env.FINAL?'approach':'ground',quick:!env.FINAL})
+ setup({dep:a[0],arr:b[0],aircraft:type,weather:env.WEATHER||'clear',start:env.FINAL?'approach':'ground',quick:!env.FINAL})
  const r=fly()
  total++
  if(!r[0]){const k=type+' '+r[2];errors[k]=(errors[k]||0)+1;samples[k]??=[a[0],b[0],r]}

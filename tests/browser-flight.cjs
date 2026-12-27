@@ -32,6 +32,10 @@ async function main(){
  await page.locator('#reportGo').click()
  assert.equal(await page.evaluate(()=>attempt.i),9)
  console.log('Academy reload and replay passed')
+ if(process.env.GITHUB_STEP_SUMMARY){
+ const rows=results.map(([lesson,score,detail])=>'| '+lesson+' | '+score+' | '+detail+' |')
+ fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY,['### Academy · '+profile,'','All 13 lessons completed with scripted inputs. Unlock order, saved progress after reload and replay passed.','','| Lesson | Score | Result |','| --- | ---: | --- |',...rows,'',''].join('\n'))
+ }
  await page.goto(url+'&check='+Date.now(),{waitUntil:'domcontentloaded'})
  }
  const output=page.locator('#checkStats')

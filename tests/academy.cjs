@@ -29,6 +29,7 @@ run("go(11);function put(d,h){const v=route.arrivalLayout.selected;s.x=v.tx+Math
 assert(run("!ils().active&&$('coachText').textContent.includes('Level wings')"))
 run("put(route.arrivalLayout.selected.groundLength-35,5);landingContact();coach()")
 assert(run("rolloutHint().includes('Brake now')&&rolloutHint().includes('ft left')"))
+run("s.hdg+=7");assert(run("rolloutHint().includes('Q left')"));run("s.hdg-=14");assert(run("rolloutHint().includes('Z right')"));run("s.hdg+=7")
 run("keys.add('Space');coach()")
 assert(run("rolloutHint().includes('Braking')"))
 run("keys.clear();tick(30)")
