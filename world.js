@@ -1115,7 +1115,7 @@ function create(canvas){
  }
  }
  const temp=new Float64Array(12)
- let citySurface=false,backdrop=false,fade=0
+ let citySurface=false,backdrop=false,fade=0,record=null
  let bands,tangentX,tangentZ,alongWall,acrossWall,wallU,wallV,glazed,reflection,concrete,pavement,half,runwayY,runwayX,uxR,uyR,rxR,ryR,fxR,fyR,lengthR
  function pavementSpan(y,l,r,z,delta){
  const first=y*w+l,end=y*w+r,u=l-cx,v=cy-y
@@ -1148,6 +1148,13 @@ function create(canvas){
  if(cy<by){let x=bx,y=by,z=bz;bx=cx;by=cy;bz=cz;cx=x;cy=y;cz=z}
  const bottom=Math.min(h,Math.ceil(cy)),y0=Math.max(0,Math.ceil(ay))
  if(bottom<=y0)return
+ if(record){
+ const a=record.data
+ let i=record.n
+ a[i++]=ax;a[i++]=ay;a[i++]=az;a[i++]=bx;a[i++]=by;a[i++]=bz
+ a[i++]=cx;a[i++]=cy;a[i++]=cz;a[i++]=color;a[i++]=mat
+ record.n=i
+ }
  const slope=(cx-ax)/(cy-ay),grad=(cz-az)/(cy-ay)
  for(let y=y0;y<bottom;y++){
  const A=ax+slope*(y-ay),a=az+grad*(y-ay)
@@ -1300,7 +1307,7 @@ function create(canvas){
  skyLine(i,w,-cx,v,dz)
  continue
  }
- const block=Math.abs(right[1])<1e-7?w:32
+ const block=Math.abs(right[1])<1e-7?w:24
  for(let col=0;col<w;col+=block){
  const u=col-cx,N=Math.min(w-col,block),den=dz-u*right[1]
  if(den<=H*f/25000){
@@ -1364,11 +1371,23 @@ function create(canvas){
  const m=new Mesh()
  planeCache={key,...planeGeometry(m,type,{...s,lite:true}),data:new Float32Array(m.v)}
  }
- if(shade){
- shadeMask.fill(0)
- mesh(planeCache.data,0,planeCache.data.length,2)
+ const pose=[w,h,s.hdg,s.pitch,s.roll,s.wing,s.wingTilt,s.wingYaw,s.orbit,s.tilt,s.chaseZoom,s.wide,s.scenic,shade?agl:0,!!shade].join('/')
+ if(shade)shadeMask.fill(0)
+ const cached=planeCache.projection
+ if(cached&&cached.pose===pose){
+ const data=cached.data
+ fade=0
+ for(let i=0;i<cached.n;i+=11)triangle(data[i],data[i+1],data[i+2],data[i+3],data[i+4],data[i+5],data[i+6],data[i+7],data[i+8],data[i+9],data[i+10])
+ }else{
+ if(planeCache.lastPose===pose){
+ record=planeCache.projection??={data:new Float64Array(44*(planeCache.data.length/30))}
+ record.pose=pose;record.n=0
  }
+ planeCache.lastPose=pose
+ if(shade)mesh(planeCache.data,0,planeCache.data.length,2)
  mesh(planeCache.data,0,planeCache.data.length,true)
+ record=null
+ }
  if(planeCache.rotors.length){
  const blades=new Mesh()
  rotorMesh(blades,planeCache.rotors,s)
@@ -1802,7 +1821,55 @@ function create(canvas){
  return new Promise(resolve=>fetchPhoto(url,resolve))
  }
  let detailCanvas
- function enhance(img){
+ function balanceTile(source,reference){
+ let n=0,r=0,g=0,b=0
+ for(let i=0;i<source.length;i+=4){
+ if(source[i+3]<245||reference[i+3]<245)continue
+ const l=(source[i]+2*source[i+1]+source[i+2])*.25
+ const m=(reference[i]+2*reference[i+1]+reference[i+2])*.25
+ if(l<16||m<16||m>234||l>234||Math.abs(m-l)>108)continue
+ r+=reference[i]-source[i];g+=reference[i+1]-source[i+1];b+=reference[i+2]-source[i+2];n++
+ }
+ if(n<12)return null
+ const avg=(r+2*g+b)/(4*n)
+ return [r,g,b].map(k=>clamp(avg*.52+k/n*.23,-33,45))
+ }
+ function prepareTone(job){
+ let ctx
+ for(const e of job.detailTiles.values()){
+ if(!e.pendingImage?.naturalWidth)continue
+ const parent=job.parents.get((e.rawX>>2)+'/'+(e.y>>2))
+ if(!parent)continue
+ if(!ctx){
+ const sample=document.createElement('canvas')
+ sample.width=sample.height=12
+ ctx=sample.getContext('2d',{willReadFrequently:true})
+ if(!ctx?.getImageData)return
+ ctx.imageSmoothingQuality='high'
+ }
+ const size=parent.width/4
+ ctx.drawImage(parent,(e.rawX&3)*size,(e.y&3)*size,size,size,0,0,12,12)
+ const base=ctx.getImageData(0,0,12,12).data
+ ctx.drawImage(e.pendingImage,0,0,12,12)
+ e.tone=balanceTile(ctx.getImageData(0,0,12,12).data,base)
+ }
+ }
+ function balanceCorners(e,tiles){
+ const grid=[]
+ for(let y=0;y<=1;y++)for(let x=0;x<=1;x++){
+ let count=0
+ const sum=[0,0,0]
+ for(let u=-1;u<=0;u++)for(let v=-1;v<=0;v++){
+ const neighbor=tiles.get((e.rawX+x+u)+'/'+(e.y+y+v))
+ if(!neighbor?.tone||neighbor.id!==e.id)continue
+ for(let i=0;i<3;i++)sum[i]+=neighbor.tone[i]
+ count++
+ }
+ grid.push(sum.map(c=>c/Math.max(1,count)))
+ }
+ return grid
+ }
+ function enhance(img,corners){
  if(!img.naturalWidth||img.width!==256||img.height!==256)return img
  try{
  if(!detailCanvas){
@@ -1821,6 +1888,18 @@ function create(canvas){
  const j=i*4
  a[j]+=gain;a[j+1]+=gain;a[j+2]+=gain
  }
+ if(corners){
+ const [nw,ne,sw,se]=corners
+ for(let y=0;y<256;y++){
+ const v=(y+.5)/256
+ let r=nw[0]+(sw[0]-nw[0])*v,g=nw[1]+(sw[1]-nw[1])*v,b=nw[2]+(sw[2]-nw[2])*v
+ const dr=(ne[0]+(se[0]-ne[0])*v-r)/256,dg=(ne[1]+(se[1]-ne[1])*v-g)/256,db=(ne[2]+(se[2]-ne[2])*v-b)/256
+ for(let j=y*1024,end=j+1024;j<end;j+=4,r+=dr,g+=dg,b+=db){
+ const weight=Math.min(1,light[j>>2]*.023,(255-light[j>>2])*.019)
+ a[j]+=r*weight;a[j+1]+=g*weight;a[j+2]+=b*weight
+ }
+ }
+ }
  g.putImageData(frame,0,0)
  return detailCanvas
  }catch{return img}
@@ -1835,9 +1914,7 @@ function create(canvas){
  if(!ctx?.createLinearGradient)return img
  const size=parent.width/4,sx=(e.rawX&3)*size,sy=(e.y&3)*size
  ctx.imageSmoothingQuality='high'
- ctx.filter=e.id==='CT ECO'?'brightness(123%) saturate(94%)':'brightness(106%)'
- ctx.drawImage(enhance(img),0,0)
- ctx.filter='none'
+ ctx.drawImage(enhance(img,balanceCorners(e,D)),0,0)
  ctx.globalCompositeOperation='destination-in'
  for(const [dx,dy] of [[-1,0],[1,0],[0,-1],[0,1]]){
  const neighbor=D.get((e.rawX+dx)+'/'+(e.y+dy))
@@ -1959,6 +2036,7 @@ function create(canvas){
  await Promise.all([...Array.from({length:6},()=>load(job.queue.length)),cities(),cities()])
  if(job.cancelled)return
  job.stage='Blending aerial imagery'
+ try{prepareTone(job)}catch{for(const e of job.detailTiles.values())delete e.tone}
  let remaining=0
  for(const {e,copies} of job.queue)if(e.pendingImage){
  uploadPhoto(job,e,copies,e.pendingImage)
@@ -1966,7 +2044,7 @@ function create(canvas){
  if(++remaining%12===0)await new Promise(r=>setTimeout(r,0))
  if(job.cancelled)return
  }
- for(const e of job.detailTiles.values())delete e.pendingImage
+ for(const e of job.detailTiles.values()){delete e.pendingImage;delete e.tone}
  job.parents.clear();job.detailTiles.clear();job.blendCanvas=null
  job.stage='Preparing terrain and airports'
  while(!job.cancelled&&[...job.dem,...job.airports].some(v=>v.status==='loading'||v.z&&!v.heights&&!v.error))await new Promise(r=>setTimeout(r,80))

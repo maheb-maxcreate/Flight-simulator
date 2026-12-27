@@ -44,6 +44,18 @@ run("function cross(d,orbit){s.orbit=orbit;const q=route.short;s.x=q.ox+q.ux*d;s
 run("Object.assign($('routeBackup'),{clientWidth:230,clientHeight:145,hidden:false});routeStatus()")
 
 assert(p.atlas?.far)
+let pixels
+g.putImageData=frame=>pixels=Buffer.from(frame.data)
+run('camera=1;render()')
+assert(pixels?.length)
+const initial=pixels
+run('render();render()')
+assert(initial.equals(pixels))
+run('s.orbit+=.7;render()')
+assert(!initial.equals(pixels))
+run('s.orbit-=.7;render()')
+assert(initial.equals(pixels))
+g.putImageData=noop
 run("s.tilt=.5;s.chaseZoom=1.75")
 const t=performance.now()
 for(let j=0;j<60;j++){
