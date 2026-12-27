@@ -622,6 +622,22 @@ function planeGeometry(m,type,state={}){
  const p=wingPos(u,.805,-1)
  loft(p[0],p[1]-.057*r,p[2],[[-.057*L,.01,.01],[-.022*L,.068*r,.086*r],[.016*L,.082*r,.11*r],[.057*L,.004,.004]],12,alloy)
  }
+ if(!prop&&!mil){
+ const rise=state.spoiler?.91:.012
+ for(const [a,b] of [[.255,.36],[.37,.465],[.475,.56],[.57,.65]]){
+ const edge=(u,v)=>{
+ const start=wingPos(u,.51,1),end=wingPos(u,.698,1)
+ const chord=start[2]-end[2]
+ return [start[0],start[1]+.018+(end[1]-start[1])*v+chord*sin(rise)*v,start[2]-chord*cos(rise)*v]
+ }
+ m.quad(edge(a,0),edge(b,0),edge(b,1),edge(a,1),state.spoiler?[.39,.43,.46]:[.71,.75,.78],11)
+ if(state.spoiler){
+ m.quad(edge(a,1),edge(b,1),edge(b,0),edge(a,0),[.29,.31,.33],11)
+ const mid=(a+b)*.5
+ tube(wingPos(mid,.68,1),edge(mid,.73),r*.014,chrome)
+ }
+ }
+ }
  const tip=wingPos(1,.3,0)
  if(['b737','b747','a320','g650','cj4','twin'].includes(type)){
  const wingtip=(v,t)=>{let p=wingPos(1,v,0);return [p[0]+side*t*S*.014,p[1]+t*S*(heavy?.027:.06),p[2]-L*t*(.041-.032*v)]}
@@ -1343,7 +1359,7 @@ function create(canvas){
  }
  }
  }
- const key=[type,s.gear,s.flaps,s.ground].join()
+ const key=[type,s.gear,s.flaps,s.spoiler,s.ground].join()
  if(key!==planeCache.key){
  const m=new Mesh()
  planeCache={key,...planeGeometry(m,type,{...s,lite:true}),data:new Float32Array(m.v)}
@@ -2213,7 +2229,7 @@ function buildAirports(route,terrain,s,ends){let key=ends.join(',')+':'+route.a[
  }
  function buildPlane(s,type){
  const lite=!s.sharp&&smoothed>(tablet?29:95)&&!s.ramp&&s.time>0
- const key=[type,s.gear,s.flaps,s.ground,lite].join(':')
+ const key=[type,s.gear,s.flaps,s.spoiler,s.ground,lite].join(':')
  if(key!==airplane.key){
  const m=new Mesh()
  airplane={key,...planeGeometry(m,type,{...s,lite})}
@@ -3111,10 +3127,27 @@ function monument(m,kind,x,y,z,h,code){
  }
  if(scene||!s.ramp&&!route.short&&geo)drawInset(s,route,terrain,stamp)
  let a=s.hdg*R,b=s.pitch*R,c=s.roll*R,external=camera===1,eye=[s.x,s.alt+5,s.z];
- if(external){let len=fleet[type]?.[0]||(type==='jet'?103:type==='twin'?72:28),dist=s.wide?Math.max(1450,len*8):Math.max(len,fleet[type][1])*(s.scenic?2.65:(s.chaseZoom||1.47));a+=s.orbit||0;b=-(s.tilt||.24);eye=[s.x-sin(a)*dist*cos(b),s.alt+fleet[type][2]*2.15-5-dist*sin(b),s.z-cos(a)*dist*cos(b)];c*=.16}
+ if(external&&!s.wing){let len=fleet[type]?.[0]||(type==='jet'?103:type==='twin'?72:28),dist=s.wide?Math.max(1450,len*8):Math.max(len,fleet[type][1])*(s.scenic?2.65:(s.chaseZoom||1.47));a+=s.orbit||0;b=-(s.tilt||.24);eye=[s.x-sin(a)*dist*cos(b),s.alt+fleet[type][2]*2.15-5-dist*sin(b),s.z-cos(a)*dist*cos(b)];c*=.16}
  let forward=[sin(a)*cos(b),sin(b),cos(a)*cos(b)],right0=[cos(a),0,-sin(a)],up0=[-sin(a)*sin(b),cos(b),-cos(a)*sin(b)];
  let right=right0.map((v,i)=>v*cos(c)-up0[i]*sin(c)),up=up0.map((v,i)=>v*cos(c)+right0[i]*sin(c));
  let yaw=s.lookX||0,pitch=s.lookY??-.16,headF=[sin(yaw)*cos(pitch),sin(pitch),cos(yaw)*cos(pitch)],headR=[cos(yaw),0,-sin(yaw)],headU=[-sin(yaw)*sin(pitch),cos(pitch),-cos(yaw)*sin(pitch)]
+ if(external&&s.wing){
+ const [length,span,r,kind]=fleet[type]
+ const high=type==='trainer'?.99:type==='c130'?.76:type==='twin'?-.43:kind==='fighter'?.05:-.5
+ const gearHeight=(type==='trainer'||type==='twin'?1.99:type==='c130'?1.53:kind==='fighter'?2.01:kind==='private'?2.1:type==='b747'?2.05:2.04)*r
+ const root=type==='trainer'?.115:type==='twin'?.1:kind==='fighter'?0:-.075
+ const back=type==='trainer'||type==='c130'||kind==='fighter'
+ const lateral=s.wing*1.12*r,height=gearHeight-5+(s.ground?1.5:0)+(high+1.04)*r
+ const seat=(root+(back?-.265:.24))*length
+ eye=eye.map((_,i)=>[s.x,s.alt,s.z][i]+right[i]*lateral+up[i]*height+forward[i]*seat)
+ const aim=s.wing*(Math.PI/2+(back?-.37:.43))+(s.wingYaw||0)
+ const tilt=clamp(-.24-(s.wingTilt||0),-1.1,.58)
+ const front=forward,side=right,vertical=up
+ const axis=front.map((v,i)=>v*cos(aim)+side[i]*sin(aim))
+ right=side.map((v,i)=>v*cos(aim)-front[i]*sin(aim))
+ forward=axis.map((v,i)=>v*cos(tilt)+vertical[i]*sin(tilt))
+ up=vertical.map((v,i)=>v*cos(tilt)-axis[i]*sin(tilt))
+ }
  if(camera===0){
  const basis=[right,up,forward],rotate=v=>v.map((_,i)=>v[0]*basis[0][i]+v[1]*basis[1][i]+v[2]*basis[2][i])
  forward=rotate(headF);right=rotate(headR);up=rotate(headU)

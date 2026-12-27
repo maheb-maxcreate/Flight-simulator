@@ -57,6 +57,7 @@ async function main(){
  assert.equal(await page.locator('#shots canvas').count(),16)
  assert.match(result,/· 0 missing tiles · 0 new resources/)
  assert.ok(Number(result.match(/([.\d]+) FPS/)?.[1])>=35)
+ await require('./wing-view.cjs')(page)
  return
  }
  }

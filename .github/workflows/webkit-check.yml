@@ -26,4 +26,5 @@ jobs:
             city.png
             departure.png
             arrival.png
+            wing*.png
           retention-days: 3

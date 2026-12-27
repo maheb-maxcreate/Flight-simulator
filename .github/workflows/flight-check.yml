@@ -31,6 +31,7 @@ jobs:
             city.png
             departure.png
             arrival.png
+            wing*.png
           retention-days: 3
   ipad:
     runs-on: macos-15-intel
