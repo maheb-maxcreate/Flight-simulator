@@ -28,6 +28,7 @@ async function main(){
  await page.locator('#packRetry').click()
  }
  if(await page.locator('#check.finished').isVisible()){
+ assert.equal(await page.evaluate(()=>prepared.warmFrames),5)
  await page.locator('#shots').screenshot({path:'checkpoints.png'})
  const shots=page.locator('#shots button')
  assert.equal(await shots.count(),16)

@@ -3176,7 +3176,9 @@ function monument(m,kind,x,y,z,h,code){
  lastDraw=s.paused?0:stamp
  if(scene&&pack.atlas?.far&&!s.sharp&&!s.paused&&camera===1){
  pack.lag=smoothed>38?(pack.lag||0)+1:0
- if(pack.lag>=(tablet?20:3)||blockedFrame)pack.cpu=true
+ const warmup=pack.warmFrames>0&&pack.warmFrames<=5&&!pack.warmed
+ if(warmup&&pack.warmFrames===5)pack.warmed=true
+ if(pack.lag>=(tablet?20:3)||blockedFrame||warmup&&pack.lag>=3&&smoothed>62)pack.cpu=true
  }
  const fast=scene&&(slowGPU||pack.cpu)&&pack.atlas?.far&&!s.sharp&&camera===1&&['clear','crosswind'].includes(s.weather)
  if(fast&&!fastActive){fastScale=1;fastChange=stamp+550;fastSpare=fastOver=0}

@@ -32,6 +32,7 @@ async function main(){
  await retry.click()
  }
  console.log('Started',await output.innerText())
+ assert.equal(await page.evaluate(()=>prepared.warmFrames),5)
  try{await page.locator('#check.finished').waitFor({timeout:550000})}
  finally{console.log((await page.locator('body').innerText()).slice(0,900))}
  const report=await output.innerText()
