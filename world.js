@@ -1017,8 +1017,13 @@ function create(canvas){
  }
  function samplePhoto(data,x,y){
  const u=x|0,v=y|0,i=u+v*1024
- const a=(x-u)*256|0,b=(y-v)*256|0
- return blendColor(blendColor(data[i],data[i+1],a),blendColor(data[i+1024],data[i+1025],a),b)
+ const a=((x-u)*256)|0,b=((y-v)*256)|0
+ const xy=(a*b+128)>>8,xx=a-xy,yy=b-xy,rest=256-a-b+xy
+ const p=data[i],q=data[i+1],r=data[i+1024],s=data[i+1025]
+ const rb=0xff00ff,g=0xff00
+ const c=Math.imul(p&rb,rest)+Math.imul(q&rb,xx)+Math.imul(r&rb,yy)+Math.imul(s&rb,xy)
+ const d=Math.imul(p&g,rest)+Math.imul(q&g,xx)+Math.imul(r&g,yy)+Math.imul(s&g,xy)
+ return 0xff000000|((c>>>8)&rb)|((d>>>8)&g)
  }
  function rotorMesh(blades,rotors,s){
  for(const [x,y,z,r,n] of rotors){
@@ -1860,7 +1865,7 @@ function create(canvas){
  const top=Math.max(0,Math.floor(origin-z.limits[1]/scale)),bottom=Math.min(map.height,Math.ceil(origin-z.limits[0]/scale))
  pen.beginPath();pen.rect(0,top,1024,bottom-top);pen.clip()
  pen.setTransform(a-x,b-y,c-x,d-y,x,y)
- pen.globalCompositeOperation=e.zoom===z.top?'source-over':'destination-over'
+ pen.globalCompositeOperation=e.zoom>=z.top?'source-over':'destination-over'
  pen.drawImage(img,-.003,-.003,1.006,1.006)
  pen.restore()
  }
@@ -1885,6 +1890,14 @@ function create(canvas){
  }
  return planPack(pack.route,keep,pack.chart)
  }
+ function airPhoto(code,x,y){
+ if(code==='YYZ')return {id:'Ontario OIWMS',url:'https://ws.lioservices.lrc.gov.on.ca/arcgis2/rest/services/LIO_Imagery/Ontario_Imagery_Web_Map_Service/MapServer/tile/16/'+y+'/'+x}
+ if(code==='ZRH')return {id:'© swisstopo',url:'https://wmts.geo.admin.ch/1.0.0/ch.swisstopo.swissimage/default/current/3857/16/'+x+'/'+y+'.jpeg'}
+ if(code==='HND')return {id:'GSI Japan',url:'https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/16/'+x+'/'+y+'.jpg'}
+ if(code==='MAD')return {id:'PNOA © IGN',url:'https://www.ign.es/wmts/pnoa-ma?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=OI.OrthoimageCoverage&STYLE=default&FORMAT=image/jpeg&TILEMATRIXSET=GoogleMapsCompatible&TILEMATRIX=16&TILEROW='+y+'&TILECOL='+x}
+ if(code==='AMS')return {id:'Beeldmateriaal CC BY',url:'https://service.pdok.nl/hwh/luchtfotorgb/wmts/v1_0/Actueel_ortho25/EPSG:3857/16/'+x+'/'+y+'.jpeg'}
+ }
+ let nextRegional=0
  function planPack(route,keep=new Map(),chart=prepChart(route)){
  clearPack()
  if(underlay){disposeTile(underlay);underlay=null}
@@ -1921,6 +1934,9 @@ function create(canvas){
  if(z.stop)z.points.push({lat:z.stop.lat,lon:z.stop.lon})
  if(!z.points.length)throw Error('Empty route segment')
  const seen=new Set()
+ const airport=z.stop?null:(z.arrival?route.b:route.a)[0]
+ const regional=!!airPhoto(airport,0,0)
+ const canada=airport==='YYZ'||airport==='YVR'||['Toronto','Vancouver'].includes(z.stop?.name)
  function tile(zoom,x,y){
  const id=[zoom,x,y].join('/'),n=2**zoom
  if(seen.has(id)||y<0||y>=n)return
@@ -1935,7 +1951,8 @@ function create(canvas){
  if(hi<z.limits[0]-560||lo>z.limits[1]+560)return
  }
  const col=((x%n)+n)%n,[lat,lon]=geo.tileGeo(col+.5,y+.5,zoom)
- let src=geo.tileSource(lat,lon,zoom,col,y)
+ let src=canada?{id:'SENTINEL'}:geo.tileSource(lat,lon,zoom,col,y)
+ if(regional&&zoom===16)src={...airPhoto(airport,col,y),regional:true,optional:true}
  if(src.id==='SENTINEL')src.url=satellite(zoom,col,y)
  if(lat>48&&lat<49.6&&lon>1&&lon<3.7&&zoom>=15)src={id:'IGN',url:'https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=ORTHOIMAGERY.ORTHOPHOTOS&STYLE=normal&FORMAT=image/jpeg&TILEMATRIXSET=PM&TILEMATRIX='+zoom+'&TILEROW='+y+'&TILECOL='+col}
  if(zoom===18){
@@ -1952,8 +1969,12 @@ function create(canvas){
  }
  for(const p of z.points){
  const {lat,lon}=p,us=lat>=24&&lat<=50&&lon>=-125&&lon<=-66,fr=lat>48&&lat<49.6&&lon>1&&lon<3.7
- const top=us||fr?16:14
+ const top=!canada&&(us||fr)?16:14
  z.top=top
+ if(regional){
+ const [x,y]=geo.mercator(lat,lon,16)
+ for(let j=Math.floor(y-.92);j<=Math.floor(y+.92);j++)for(let i=Math.floor(x-.92);i<=Math.floor(x+.92);i++)tile(16,i,j)
+ }
  if(us&&lat>40.995&&lat<42.87&&lon> -73.57&&lon< -70&&typeof window.fetch==='function'&&z.tiles.length<115){
  const [a,b]=geo.mercator(lat,lon,18)
  const radius=z.stop?1.38:1.14
@@ -2131,6 +2152,12 @@ function create(canvas){
  const failures=job.photoFailures??={}
  const service=e.detailSource||e.id
  if(e.optional&&failures[service]>=6)return
+ if(e.regional){
+ const now=performance.now(),at=Math.max(now,nextRegional)
+ nextRegional=at+160
+ if(at>now)await new Promise(r=>setTimeout(r,at-now))
+ if(job.cancelled)return
+ }
  if(e.detailURL&&!(failures[service]>=4)){
  img=await packedPhoto(e.detailURL)
  if(img?.width===1024&&img.height===1024&&hasDetail(img)){e.id=e.detailSource;failures[service]=0}
@@ -2164,6 +2191,17 @@ function create(canvas){
  }else img=await packedPhoto(e.url)
  }
  if(job.cancelled)return
+ if(!img&&e.zoom===16&&!e.optional){
+ const parent=await packedPhoto(satellite(14,e.col>>2,e.y>>2))
+ if(job.cancelled)return
+ if(parent?.naturalWidth){
+ const crop=document.createElement('canvas')
+ crop.width=crop.height=256
+ const g=crop.getContext('2d')
+ g.drawImage(parent,(e.col&3)*64,(e.y&3)*64,64,64,0,0,256,256)
+ img=crop;e.id='SENTINEL';job.substitutions=(job.substitutions||0)+1
+ }
+ }
  if(!img){job.miss++;return}
  if(e.zoom===16&&job.parents.has(e.rawX+'/'+e.y))job.parents.set(e.rawX+'/'+e.y,img)
  if(e.zoom===18){e.pendingImage=img;return}
