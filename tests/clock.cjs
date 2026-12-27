@@ -21,6 +21,10 @@ function fly(n){
  if(ms%1500===0)run('frame(performance.now())')
  }
 }
+assert(run("s.quick && $('timeScale').disabled"))
+tap('Equal')
+assert.equal(run('s.scale'),1)
+run('s.scale=60') // A stale speed selection cannot accelerate manual free flight.
 tap('KeyE');tap('KeyB');tap('Home')
 fly(320)
 assert(Math.abs(run('s.time')-8)<.001)
@@ -32,11 +36,14 @@ assert(Math.abs(run('s.time')-15)<.001)
 sandbox.document.hidden=true;events.visibilitychange();ms+=360000
 sandbox.document.hidden=false;events.visibilitychange();interval()
 assert(Math.abs(run('s.time')-15)<.001)
-fly(2800);tap('End');key('ArrowUp');fly(77);key('ArrowUp',false)
+const beforeStall=run('s.time')
+ms+=2300;interval()
+assert(Math.abs(run('s.time')-beforeStall-.15)<.001)
+fly(2794);tap('End');key('ArrowUp');fly(77);key('ArrowUp',false)
 while(!run('s.touchdown||s.crash||s.time>128'))fly(1)
 assert(run('s.touchdown&&!s.crash&&!s.ap&&!s.nav'))
 tap('KeyB');fly(320)
-assert(run('s.landed&&s.time<130'))
+assert(run('s.landed&&s.time>95&&s.time<130'))
 console.log('Simulated 1.5s frames, 25ms controls, pause and six-minute hidden tab, landed at',run('s.time'))
 const copy=fs.readFileSync(__dirname+'/../world.js','utf8').split(' function copyFrame(context){')[1].split('\n }\n return {')[0]+ '\n }'
 const gl={isContextLost:()=>false,drawingBufferWidth:1,drawingBufferHeight:2,readPixels:(x,y,w,h,fmt,t,p)=>p.set([255,0,0,255,0,0,255,255])}

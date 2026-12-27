@@ -3441,12 +3441,15 @@ function monument(m,kind,x,y,z,h,code){
  resolution=clamp(resolution+(smoothed>26?-.125:.0625),1/cap,1)
  resizeAt=stamp+950;headroom=0
  }
- }else if(smoothed>29){
+ }else{
+ // Resizing reallocates the drawing buffer; don't let a slow frame cause a resize storm.
+ headroom=smoothed<21?headroom+1:0
+ if(!s.sharp&&stamp>=resizeAt){
  const cap=Math.min(window.devicePixelRatio||1,1.6,Math.max(1,1700/canvas.clientWidth))
- const minScale=1
- resolution=Math.max(minScale/cap,resolution-(smoothed>100?.16:.06))
+ const next=smoothed>29?Math.max(1/cap,resolution-.125):headroom>=90?Math.min(1,resolution+.0625):resolution
+ if(next!==resolution){resolution=next;resizeAt=stamp+650;headroom=0}
  }
- else if(smoothed<21&&resolution<.98)resolution=Math.min(1,resolution+.025)}
+ }}
  lastDraw=s.paused?0:stamp
  if(scene&&pack.atlas?.far&&!s.sharp&&!s.paused&&camera===1){
  pack.lag=smoothed>(tablet?32:38)?(pack.lag||0)+1:0
