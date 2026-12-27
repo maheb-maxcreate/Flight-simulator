@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Flight checks · Skyline Flight</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--ink:#ebf4fe;--sky:#77dbfc;--sub:#a6b9cc;--line:#283a50;--surface:#101c2b;--good:#5cdbc0;--warn:#ffbf6a;--bad:#ff847c}
+body{margin:0;background:#09121f;color:var(--ink);font:15px/1.5 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+header,main{width:min(1220px,96%);margin:auto;padding:0 12px}
+header,.row,.brand,.legend,nav{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header,.row{justify-content:space-between}
+header{border-bottom:1px solid var(--line);padding-block:16px}
+.brand{font-size:16px;font-weight:850;letter-spacing:.4px;color:var(--ink);text-decoration:none}
+.brand span{background:var(--sky);color:#102331;font-size:24px;width:36px;height:36px;border-radius:9px;display:grid;place-items:center}
+h1,h2,p{margin:0}h1{font-size:clamp(28px,4vw,44px);letter-spacing:-1.4px;line-height:1.18;margin:6px 0 12px}
+h2{font-size:18px;font-weight:700;letter-spacing:-.3px}
+small,.muted,p,summary{color:var(--sub)}
+p{max-width:790px}a{color:var(--sky);text-underline-offset:3px}
+button,select,.action{border-radius:8px;padding:10px 12px;background:#172942;border:1px solid #385371;color:var(--ink);font:inherit;cursor:pointer;line-height:1.25}
+.action{background:var(--sky);color:#071a2e;text-decoration:none;font-weight:750;display:block;text-align:center;padding:14px 10px}
+button:hover,select:hover,.action:hover{filter:brightness(1.15)}
+:focus-visible{outline:3px solid white;outline-offset:3px}
+main{padding-block:32px 48px}.eyebrow{font-size:12px;letter-spacing:1.5px;font-weight:750;color:var(--sky);text-transform:uppercase}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:24px 0 18px}
+.stats div,section,aside{border:1px solid var(--line);background:var(--surface);border-radius:14px;padding:18px}
+.stats b{font-size:clamp(22px,3vw,33px);display:block;line-height:1.2}
+.stats span{color:var(--sub);display:block;margin-top:7px;font-size:14px}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:18px;align-items:start}
+section{min-width:0}aside{display:grid;gap:14px;position:sticky;top:12px}
+.legend{font-size:12px;color:var(--sub);margin:14px 0 12px;gap:12px}
+.legend span{display:flex;gap:6px;align-items:center}.legend i{width:12px;height:12px;border-radius:3px;display:inline-block}
+.scroll{overflow:auto;max-height:74vh;scrollbar-color:#506985 #0c1726}
+table{width:100%;border-collapse:separate;border-spacing:0;min-width:690px;table-layout:fixed}
+th,td{text-align:center;height:24px;padding:1.5px}
+th{font:11px ui-monospace,monospace;color:var(--sub);background:var(--surface)}
+tbody th,thead th:first-child{width:36px;position:sticky;left:0;z-index:1}
+thead th{position:sticky;top:0;z-index:2;height:35px;vertical-align:middle}
+thead th:first-child{z-index:3}
+thead span{display:inline-block;transform:rotate(-58deg)}
+td button{display:block;width:100%;height:100%;border:0;border-radius:3px;padding:0}
+td button:hover,td button[aria-pressed=true],td button:focus-visible{outline:2px solid white;outline-offset:-1px}
+th.active{color:#fff;font-weight:900;background:#243d59}
+td.same{font:12px monospace;color:#607d9b}
+select{max-width:100%}.choices{display:grid;grid-template-columns:1fr 42px 1fr;align-items:end;gap:8px}
+label{color:var(--sub);font-size:13px;min-width:0}label select{display:block;width:100%;margin-top:4px;font-weight:700;font-size:16px}
+#swap{padding-inline:6px;font-size:18px}#cities{font-size:21px;line-height:1.25}
+#outcome{font-size:14px;font-weight:650}.metric{display:flex;justify-content:space-between;gap:8px;margin-top:4px}
+.metric span{color:var(--sub)}.metric b{text-align:right}
+.bars{border-block:1px solid var(--line);padding:14px 0}
+.bar{display:grid;grid-template-columns:82px 1fr 49px;align-items:center;font-size:13px;gap:6px;padding-top:5px}
+.bar div{background:#233854;border-radius:4px;height:7px;overflow:hidden}
+.bar i{display:block;height:100%;border-radius:4px}.bar b{text-align:right}
+#imagery{font-size:13px;overflow-wrap:anywhere}
+#description{margin-top:10px;font-size:13px}
+summary{cursor:pointer;margin:18px 0 10px}details p{font-size:14px;margin:7px 0}
+#attention{margin-top:14px;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+#attention span{font-size:12px;color:var(--sub)}
+#attention button{font-size:12px;padding:7px 9px}
+footer{margin-top:18px;border-top:1px solid var(--line);padding-top:10px}
+@media(max-width:940px){.grid{grid-template-columns:1fr}aside{position:static;grid-template-columns:1fr 1fr;align-items:start}.scroll{max-height:56vh}aside>div:first-child,aside>a{grid-column:1/-1}.choices{max-width:380px}.stats{grid-template-columns:1fr 1fr}}
+@media(max-width:620px){aside{display:flex;flex-direction:column;align-items:stretch}main,header{width:100%;padding-inline:12px}section,aside,.stats div{padding:12px}.stats{gap:8px}.stats span{font-size:12px}nav{font-size:13px}.grid{gap:10px}.scroll{max-height:42vh}}
+.follow{min-width:0;table-layout:auto;font-size:13px;border-collapse:collapse;width:100%;max-width:710px}.follow td,.follow th{position:static;text-align:right;width:auto;padding:5px 8px;border-bottom:1px solid var(--line);height:auto}.follow td:first-child,.follow th:first-child{text-align:left}.follow td:first-child{white-space:nowrap}</style>
+</head>
+<body>
+<header><a class="brand" href="../"><span>✈</span> SKYLINE FLIGHT</a><nav><a id="run" href="https://github.com/maheb-maxcreate/Flight-simulator/actions">GitHub run</a><a id="save" href="routes.csv" download="skyline-flight-results.csv">Download CSV</a></nav></header>
+<main>
+<div class="eyebrow" id="edition">Browser tests</div>
+<h1>Flight results</h1>
+<p id="intro" role="status">Loading flight records…</p>
+<div id="content" hidden>
+<div class="stats">
+<div><b id="landed"></b><span>Stopped safely</span></div>
+<div><b id="fps"></b><span>Averaged 35 FPS or more</span></div>
+<div><b id="coverage"></b><span>No tile gaps or missing tiles</span></div>
+<div><b id="lowest"></b><span>Lowest flight average</span></div>
+</div>
+<div class="grid">
+<section>
+<div class="row"><h2>Route matrix</h2><select id="mode" aria-label="Map metric"><option value="fps">Average FPS</option><option value="slow">Slow frames</option><option value="tiles">Scenery coverage</option><option value="loads">In-flight downloads</option></select></div>
+<p id="description">Departure airports run down the left. Destinations run across the top. Select a square to inspect a flight.</p>
+<div class="legend" id="legend"></div>
+<div class="scroll"><table aria-label="Routes by departure and destination"><thead id="columns"></thead><tbody id="matrix"></tbody></table></div><div id="attention"></div>
+</section>
+<aside id="review">
+<div>
+<div class="choices"><label>From<select id="dep"></select></label><button id="swap" aria-label="Reverse direction">⇄</button><label>To<select id="arr"></select></label></div>
+<h2 id="cities" style="margin:14px 0 5px"></h2>
+<div id="outcome" aria-live="polite"></div>
+</div>
+<div id="timing"></div>
+<div id="scenery"></div>
+<a id="check" class="action">Test on this device</a>
+<small>The replay tests the current site using scripted controls. Leave this tab open until the airplane stops. <span id="notice" hidden>For Antwerp and Brussels, Digitaal Vlaanderen logs your IP address for security for up to 90 days. <a target="_blank" rel="noopener" href="https://www.vlaanderen.be/digitaal-vlaanderen/onze-diensten-en-platformen/geografische-webdiensten/gebruiksrecht-en-privacyverklaring-geografische-webdiensten">Privacy notice</a></span></small>
+</aside>
+</div>
+<footer><details open><summary>How to read the results</summary>
+<p>The matrix records build 3.33.0. The subsequent 3.33.1 update adds aerial coverage to 15 intermediate cities. On-device replays use the latest build.</p>
+<p>Tests used the SF-172 in clear weather on short routes. Each runner hosted the same simulator build and ran two Chrome sessions with a 1024 × 768 touch viewport at 2× pixel density. These measurements come from Linux runners. Physical iPad performance may differ.</p>
+<p>A slow frame took longer than 28.57 milliseconds. A route can average over 35 FPS while dropping below that speed in individual phases.</p>
+<p>A gap means the test could not find a loaded tile at the expected zoom under the aircraft. Missing tiles elsewhere on a route are counted separately. Replacements use coarser imagery if a detailed tile fails. These checks measure coverage. Even a fully covered route can look soft where the original images have limited detail.</p>
+<p>“Feature sets” includes elevation, airport and building data. Extra downloads count new resources requested after the benchmark starts. The CSV includes per-phase frame rates and image sources.</p>
+</details>
+<details><summary>Seven follow-up flights with more detailed scenery</summary>
+<p>We checked all 15 newly covered cities across these routes on a separate Linux Chromium runner using the CPU 3D renderer. All seven landed with zero missing required tiles and zero new downloads during flight. These readings are separate from the matrix above.</p>
+<table class="follow"><thead><tr><th>Route</th><th>Avg FPS</th><th>Slow frames</th><th>Enhanced tiles</th></tr></thead><tbody><tr><td>MAD-ZRH</td><td>45.5</td><td>13.6%</td><td>196</td></tr>
+<tr><td>FCO-SEA</td><td>39.0</td><td>20.7%</td><td>146</td></tr>
+<tr><td>HND-HKG</td><td>44.1</td><td>15.4%</td><td>126</td></tr>
+<tr><td>JFK-SEA</td><td>41.3</td><td>16.3%</td><td>85</td></tr>
+<tr><td>JFK-MUC</td><td>39.0</td><td>15.7%</td><td>88</td></tr>
+<tr><td>LAS-SIN</td><td>49.5</td><td>6.3%</td><td>48</td></tr>
+<tr><td>FCO-MAD</td><td>38.1</td><td>19.2%</td><td>122</td></tr>
+</tbody></table>
+<p>Barcelona loaded 61 of 62 optional detail tiles and Antwerp loaded 14 of 15. Base imagery remained underneath. Fine detail still looked soft in some areas, including Dover on the Rome to Seattle flight.</p>
+</details></footer>
+</div>
+</main>
+<script src="report.js"></script>
+</body>
+</html>
