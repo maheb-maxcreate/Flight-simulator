@@ -97,7 +97,7 @@ body.flightLock{overflow:hidden}
 @media(max-width:700px){#shots{grid-template-columns:repeat(3,1fr)}}
 </style></head>
 <body>
-<header class="top"><div class="brand"><span class="mark">✈</span><div>SKYLINE FLIGHT<small>FLIGHT SIMULATOR · 3.30.2</small></div></div><nav class="nav" aria-label="Main navigation"><button data-page="flight" class="active">Flight deck</button><button data-page="planner">Free flight</button><button data-page="training">Flight academy</button><button data-page="keys">Controls</button></nav><span class="pill" id="topStatus">● READY TO FLY</span></header>
+<header class="top"><div class="brand"><span class="mark">✈</span><div>SKYLINE FLIGHT<small>FLIGHT SIMULATOR · 3.31.0</small></div></div><nav class="nav" aria-label="Main navigation"><button data-page="flight" class="active">Flight deck</button><button data-page="planner">Free flight</button><button data-page="training">Flight academy</button><button data-page="keys">Controls</button></nav><span class="pill" id="topStatus">● READY TO FLY</span></header>
 <main id="flight" class="shell">
 <section><div class="stage" id="stage"><div id="check" hidden><a href="./">Manual flight</a><strong id="checkTitle">JFK → BOS · Test replay</strong><div id="checkStats"></div><div id="shots" hidden></div></div><button id="exitStage" hidden>Exit fullscreen</button><div id="miniMap" hidden></div><div id="report" hidden role="dialog" aria-labelledby="reportTitle"><div class="eyebrow" id="reportTag"></div><h2 id="reportTitle"></h2><p id="reportBody"></p><p id="reportDetail"></p><button class="primary" id="reportGo"></button><button id="retrySchool">Retry</button><button id="backSchool">Academy</button></div>
 <div id="coach" hidden><button id="retryCoach">Retry</button><b id="coachText"></b><span id="coachData"></span><small id="coachPower"></small><div id="schoolPad"><button id="schoolAction">E Start</button><button data-hold="Digit9">9 −</button><button data-hold="Digit0">0 +</button><button id="schoolIdle">Idle</button><button data-hold="ArrowLeft">←</button><button data-hold="ArrowDown">↓ Up</button><button data-hold="ArrowUp">↑ Down</button><button data-hold="ArrowRight">→</button><button id="schoolPause">Pause</button></div><div class="progress"><i id="coachBar"></i></div></div>
@@ -253,7 +253,7 @@ function result(pass,reason){
  }
  academy()
  const next=syllabus[rankOf(i)]
- const metrics=contact?'Touchdown '+contact.rate+' ft/min · '+contact.roll.toFixed(1)+'° bank · '+contact.speed+' kt':i===9||i===7?'Peak speed '+a.peak.toFixed(1)+' kt':'Outside target '+a.excess.toFixed(1)+' s'
+ const metrics=contact?'Touchdown '+contact.rate+' ft/min · '+contact.roll.toFixed(1)+'° bank · '+contact.speed+' kt'+(i===8?' · ILS '+a.ils.toFixed(1)+' s':''):i===9||i===7?'Peak speed '+a.peak.toFixed(1)+' kt':mission.goal==='level'||i===10?'Best hold '+(a.best||0).toFixed(1)+' / '+(i===10?5:40)+' s':'Outside target '+a.excess.toFixed(1)+' s'
  report('LEVEL '+rankOf(i)+'   /   '+(pass?'★'.repeat(stars)+'☆'.repeat(3-stars)+'  '+score+'/100':'DEBRIEF'),pass?(next===undefined?'Academy complete':'Level passed'):'Try again',reason+' · '+metrics,pass?(next===undefined?'All levels passed. Replay any lesson to improve your score.':'Next up · '+missions[next].title):tips[i],pass?(next===undefined?'View record':'Next level →'):'Retry lesson',()=>pass?(next===undefined?show('training'):enroll(next)):enroll(i))
  $('retrySchool').hidden=!pass
 }
@@ -270,9 +270,10 @@ function checkRide(dt){
  }else if(i===10){
  const ok=Math.abs(diff(a.goal,s.hdg))<5&&Math.abs(s.alt-3000)<250&&Math.abs(s.roll)<8&&s.spd>60
  a.hold=ok?(a.hold||0)+dt:0
- if(!ok&&a.elapsed>10)a.excess+=dt
+ a.best=Math.max(a.best||0,a.hold);if(!ok&&a.elapsed>10)a.excess+=dt
  if(a.hold>=5)return result(true,'Heading held for 5 seconds')
  }else if(i===0||mission.goal==='level'||i===7){
+ if(mission.goal==='level')a.best=Math.max(a.best||0,stable)
  if(mission.goal==='level'&&s.ground)return result(false,'Stay airborne throughout the exercise')
  if(i===0&&s.ground&&s.spd>15&&!runwayAt(s.x,s.z))return result(false,'Runway excursion')
  if(i===7&&s.spd>0&&!runwayAt(s.x,s.z))return result(false,'Stop before leaving the runway')
@@ -306,23 +307,25 @@ function coach(){
  }else if(i===0)msg=agl<350?'Keep full power · ↓ to climb through 350 ft':s.flaps?'Shift + F · Retract flaps':'Hold ↓ · Climb through 850 ft'
  else if(i===10){
  const delta=diff(a.goal,s.hdg)
- msg='Fly '+heading(a.goal)+' · '+(Math.abs(delta)>5?(delta>0?'→ Bank right':'← Bank left'):Math.abs(s.alt-3000)>=250?(s.alt>3000?'↑ Descend':'↓ Climb'):s.spd<=60?'0 · Add power':'Release bank · '+(a.hold||0).toFixed(1)+' / 5 s')
+ msg='Fly '+heading(a.goal)+' · '+(Math.abs(delta)>=5?(delta>0?'→ Bank right':'← Bank left'):Math.abs(s.alt-3000)>=250?(s.alt>3000?'↑ Descend':'↓ Climb'):s.spd<=60?'0 · Add power':Math.abs(s.roll)>=8?'Release bank · Below 8°':'Hold heading · '+(a.hold||0).toFixed(1)+' / 5 s')
  progress=(a.hold||0)/5
  }else if(mission.goal==='level'){
- msg=(s.spd<60?'0 · Add power':Math.abs(s.roll)>=10?'Release bank':s.alt>3170?'↑ Descend to 3,000 ft':s.alt<2830?'↓ Climb to 3,000 ft':Math.abs(s.vs)>250?'Release pitch · Settle below 250 ft/min':'Hold 3,000 ft · Wings level')+' · '+Math.floor(stable)+' / 40 s'
+ msg=(s.spd<=model.stall*1.2?'0 · Add power above '+Math.floor(model.stall*1.2)+' kt':Math.abs(s.roll)>=10?'Release bank':s.alt>=3200?'↑ Descend to 3,000 ft':s.alt<=2800?'↓ Climb to 3,000 ft':Math.abs(s.vs)>=250?'Release pitch · Settle below 250 ft/min':'Hold 3,000 ft · Wings level')+' · '+Math.floor(stable)+' / 40 s'
  progress=stable/40
+ if(stable<1&&a.best>=1)msg+=' · Best '+Math.floor(a.best)+' s'
  }else{
- msg=s.touchdown?(s.brake?'Braking · Keep the brakes set':'B · Brake to a stop'):!s.gear?'G · Lower landing gear':agl<35?'End · Idle and gently tap ↓ to flare':s.spd<goal?(s.failed?'↑ · Lower the nose':'0 · Add power'):s.failed?'Glide at 65–85 kt · ↓ if fast · ↑ if slow':s.spd>goal+18?'9 · Reduce throttle':Math.abs(g.loc)>1&&g.active?(g.loc>0?'→ Correct right':'← Correct left'):g.gs>.5?'↑ · Ease nose down':g.gs<-.5?'↓ · Ease nose up':'Stay aligned · '+goal+'–'+(goal+15)+' kt'
+ msg=s.touchdown?rolloutHint():!s.gear?'G · Lower landing gear':agl<35?'End · Idle and gently tap ↓ to flare':s.spd<goal?(s.failed?'↑ · Lower the nose':'0 · Add power'):s.failed?'Glide at 65–85 kt · ↓ if fast · ↑ if slow':s.spd>goal+18?'9 · Reduce throttle':Math.abs(g.loc)>1&&g.active?(g.loc>0?'→ Correct right':'← Correct left'):!g.active?'Level wings · Watch height and descent rate':g.gs>.5?'↑ · Ease nose down':g.gs<-.5?'↓ · Ease nose up':'Stay aligned · '+goal+'–'+(goal+15)+' kt'
  if(!s.failed&&!s.ground&&g.active&&s.spd>=goal&&s.spd<=goal+18&&Math.abs(g.loc)<=1&&Math.abs(g.gs)<=.5&&agl>=35){
- const desired=-Math.round(s.gs*5.3)
+ const desired=-Math.round((s.gs||s.spd)*5.3)
  msg=s.vs>desired+95?'Tap ↑ · Aim for '+desired+' ft/min':s.vs<desired-95?'Tap ↓ · Aim for '+desired+' ft/min':'On path · Keep wings level'
  }
+ if(i===12&&!s.ground&&agl<200&&(Math.abs(s.roll)>=10||s.vs<=-750))msg=Math.abs(s.roll)>=10?'Level wings · Bank below 10°':'Ease nose up · Touch down below 750 ft/min'
  if(i===8)msg+=' · ILS '+Math.min(12,Math.floor(a.ils))+'/12 s'
  }
  a.progress=clamp(progress,0,1)
  $('coachText').textContent=s.paused?'Paused · P to resume':msg
  $('coachPower').textContent=Math.round(s.throttle*100)+'% power · '+(s.ground?(s.engine?'Engine on':'Engine off')+' · '+(s.brake?'Brake on':'Brake off'):Math.round(agl)+' ft AGL · '+Math.round(s.roll)+'° bank')
- $('schoolAction').textContent=s.ground?(s.touchdown||s.failed||s.engine?'B Brake':'E Start'):s.flaps?'− Flaps':'+ Flaps'
+ $('schoolAction').textContent=s.ground?(s.touchdown||s.failed||s.engine?(s.brake?'B Release':'B Brake'):'E Start'):s.flaps?'− Flaps':'+ Flaps'
  $('schoolPause').textContent=s.paused?'Resume':'Pause'
  $('coachData').textContent='L'+rankOf(i)+'  /  '+speed+'  ·  '+Math.round(s.alt)+' ft  ·  '+heading(s.hdg)+'  ·  '+Math.round(s.vs)+' ft/min'
  $('coachBar').style.width=clamp(progress*100,0,100)+'%'
@@ -765,13 +768,31 @@ function landingContact(){
  const near=r=>geo.contains(r,s.x,s.z,s.quick?65:22)
  const arrival=geo&&route.arrivalLayout?.all.some(near),runway=arrival||runwayAt(s.x,s.z)||(geo&&route.departureLayout?.all.some(near))
  const failure=!runway?'Outside runway · aim between the red lights':!s.gear?'Landing gear up · press G before landing':roll>29?'Wing strike · level the wings':rate>1850?'Excessive descent · '+rate+' ft/min':s.spd>model.rotate*2.15?'Too fast · '+speed+' kt':''
- s.contact={rate,roll,speed,arrival,failure}
+ let strip
+ if(arrival){
+ const chosen=route.arrivalLayout.selected
+ const r=chosen&&near(chosen)?chosen:route.arrivalLayout.all.find(near)
+ const reverse=Math.abs(diff(s.hdg,r.bearing))>90
+ strip={tx:reverse?r.x2:r.x1,tz:reverse?r.z2:r.z1,heading:r.bearing+(reverse?180:0),groundLength:r.groundLength}
+ }
+ s.contact={rate,roll,speed,arrival,failure,strip,entering:arrival&&!route.arrivalLayout.all.some(r=>geo.contains(r,s.x,s.z))}
  if(failure){s.crash=true;say(failure+' · R to restart',999);return}
  s.touchdown=true;s.ground=true;s.ap=s.nav=false;s.alt=terrain(s.x,s.z)+5;s.vs=0;s.pitch=s.roll=s.throttle=0
  s.landingGrade=rate<300?'Smooth':rate<750?'Good':'Firm'
  say(s.landingGrade+' touchdown · '+rate+' ft/min · B to brake',12)
 }
+function rolloutHint(){
+ if(!s.touchdown||!s.ground||s.landed||s.crash)return ''
+ const braking=s.brake||down('Space'),r=s.contact?.strip
+ const action=braking?'Braking':'B · Brake'
+ if(!r)return action
+ const a=r.heading*rad
+ const left=Math.max(0,r.groundLength-(s.x-r.tx)*Math.sin(a)-(s.z-r.tz)*Math.cos(a))
+ const urgent=left<s.spd*s.spd*nm/108000+s.spd*nm/3600
+ return (urgent&&!braking?'Brake now · B':action)+' · '+Math.floor(left/10)*10+' ft left'
+}
 function approachHint(){
+ if(s.touchdown&&s.ground)return rolloutHint()
  if(s.ground||s.crash||s.paused||s.landed||s.vs>=-60)return ''
  let height=s.alt-terrain(s.x,s.z)-5
  if(height>350){
@@ -800,7 +821,17 @@ if(route.short&&!s.ground){
  factor=q.pace(d+q.pace(d)*rate*dt*.5)
 }
 s.travelFactor=factor
-s.x+=vx*nm/3600*dt*factor;s.z+=vz*nm/3600*dt*factor;s.gs=Math.hypot(vx,vz)*factor;s.track=wrap(Math.atan2(vx,vz)/rad);s.fuel=clamp(s.fuel-powered*dt*(model.cruise>350?.005:.003),0,100);if(!s.fuel)s.engine=false;if(s.ground&&s.touchdown&&s.spd<3&&!s.crash&&(s.contact?.arrival||(!geo&&t.d<.9))){s.spd=s.gs=0;s.landed=true;say('Arrived in '+route.b[1]+' · '+s.landingGrade+' landing · '+s.contact.rate+' ft/min',999)}if(!s.ground&&!s.crash&&(s.spd<stall*1.02||s.aoa>17)&&s.alt-terrain(s.x,s.z)>20)say('STALL • lower the nose and add power',1);if(s.ground&&s.spd>20&&!runwayAt(s.x,s.z))s.spd=Math.max(0,s.spd-dt*5);if(mission)train(dt);if(s.landed&&s.contact?.arrival&&!s.crash&&!ramp&&(!attempt||runwayAt(s.x,s.z)))beginRamp(true);if(attempt&&!ramp)checkRide(dt);let phase=s.ground?'ground':s.alt<1200&&t.d<8?'final':s.alt>1200?'cruise':'climb';if(phase!==radioPhase){radioPhase=phase;if(phase==='final')atc('TOWER','Continue approach. Check gear, flaps and runway alignment.');else if(phase==='climb')atc('DEPARTURE','Positive climb. Maintain safe altitude.');else if(phase==='cruise')atc('CENTER','Radar contact. Continue on course.')}}
+s.x+=vx*nm/3600*dt*factor;s.z+=vz*nm/3600*dt*factor;s.gs=Math.hypot(vx,vz)*factor;s.track=wrap(Math.atan2(vx,vz)/rad);s.fuel=clamp(s.fuel-powered*dt*(model.cruise>350?.005:.003),0,100);if(!s.fuel)s.engine=false;if(s.ground&&s.touchdown&&s.contact?.arrival){
+ const inside=route.arrivalLayout.all.some(r=>geo.contains(r,s.x,s.z))
+ if(inside)s.contact.entering=false
+ else if(!s.contact.entering||s.spd<3||!route.arrivalLayout.all.some(r=>geo.contains(r,s.x,s.z,s.quick?65:22))){
+ s.crash=true;s.contact.failure='Runway excursion · Brake earlier with B and stay between the lights'
+ say(s.contact.failure+' · R to restart',999)
+ if(attempt)checkRide(dt)
+ return
+}
+}
+if(s.ground&&s.touchdown&&s.spd<3&&!s.crash&&(s.contact?.arrival||(!geo&&t.d<.9))){s.spd=s.gs=0;s.landed=true;say('Arrived in '+route.b[1]+' · '+s.landingGrade+' landing · '+s.contact.rate+' ft/min',999)}if(!s.ground&&!s.crash&&(s.spd<stall*1.02||s.aoa>17)&&s.alt-terrain(s.x,s.z)>20)say('STALL • lower the nose and add power',1);if(s.ground&&s.spd>20&&!runwayAt(s.x,s.z))s.spd=Math.max(0,s.spd-dt*5);if(mission)train(dt);if(s.landed&&s.contact?.arrival&&!s.crash&&!ramp&&(!attempt||runwayAt(s.x,s.z)))beginRamp(true);if(attempt&&!ramp)checkRide(dt);let phase=s.ground?'ground':s.alt<1200&&t.d<8?'final':s.alt>1200?'cruise':'climb';if(phase!==radioPhase){radioPhase=phase;if(phase==='final')atc('TOWER','Continue approach. Check gear, flaps and runway alignment.');else if(phase==='climb')atc('DEPARTURE','Positive climb. Maintain safe altitude.');else if(phase==='cruise')atc('CENTER','Radar contact. Continue on course.')}}
 function train(dt){if(attempt&&['turn','taxi'].includes(mission.goal))return;if(mission.goal==='abort'){lessonIndex=s.failed?(s.spd<5&&(!attempt||s.brake||down('Space'))&&runwayAt(s.x,s.z)?5:3):s.brake?0:1;if(lessonIndex===5&&!s.landed){s.spd=s.gs=0;s.landed=true;say('Rejected takeoff complete • aircraft stopped safely',999)}return}if(mission.goal==='takeoff'){if(lessonIndex===0&&!s.brake&&s.engine)lessonIndex=1;if(lessonIndex===1&&s.spd>=model.rotate)lessonIndex=2;if(lessonIndex===2&&!s.ground)lessonIndex=3;if(lessonIndex===3&&s.alt-terrain(s.x,s.z)>350)lessonIndex=4;if(lessonIndex===4&&s.alt-terrain(s.x,s.z)>850&&s.flaps===0)lessonIndex=5;}else if(mission.goal==='level'){if(Math.abs(s.alt-3000)<200&&Math.abs(s.vs)<250&&Math.abs(s.roll)<10&&s.spd>model.stall*1.2)stable+=dt;else stable=attempt?0:Math.max(0,stable-dt*.8);lessonIndex=Math.min(5,Math.floor(stable/8));}else{let t=target();lessonIndex=s.landed?5:s.ground?4:t.d<.9?3:t.d<1.8?2:1}}
 function resize(c){let r=c.getBoundingClientRect(),d=Math.min(devicePixelRatio||1,1.6);let w=Math.max(1,Math.round(r.width*d)),h=Math.max(1,Math.round(r.height*d));if(c.width!==w||c.height!==h){c.width=w;c.height=h}return [w,h]}
 let mapExpanded=false,globe=null,globeLive=true,followPlane=true,viewKey='',flightLayer=null,globeLoaded=false

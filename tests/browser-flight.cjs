@@ -14,13 +14,26 @@ async function main(){
  const version=fs.readFileSync('index.html','utf8').match(/FLIGHT SIMULATOR · ([\d.]+)/)[1]
  const url='https://maheb-maxcreate.github.io/Flight-simulator/?flightcheck=JFK-'+(london?'LHR':'BOS')+'&build='+version
  for(let i=0;i<12;i++){
- await page.goto(url+'&check='+Date.now(),{waitUntil:'domcontentloaded'})
+ await page.goto((london?url:url.replace('flightcheck','academy'))+'&check='+Date.now(),{waitUntil:'domcontentloaded'})
  if(await page.getByText('FLIGHT SIMULATOR · '+version).isVisible())break
  console.log('Waiting for Pages',await page.locator('.brand small').textContent({timeout:5000}))
  await page.goto('about:blank')
  await new Promise(r=>setTimeout(r,15000))
  }
  await page.getByText('FLIGHT SIMULATOR · '+version).waitFor({timeout:5000})
+ if(!london){
+ const results=await page.evaluate('('+require('./routes.cjs').toString()+')(true)')
+ console.log('Academy results',results)
+ assert.equal(results.length,13)
+ await page.reload({waitUntil:'domcontentloaded'})
+ assert.equal(await page.locator('[data-course]:enabled').count(),13)
+ assert.match(await page.locator('#record').innerText(),/13 \/ 13 passed/)
+ await page.locator('[data-course="9"]').click()
+ await page.locator('#reportGo').click()
+ assert.equal(await page.evaluate(()=>attempt.i),9)
+ console.log('Academy reload and replay passed')
+ await page.goto(url+'&check='+Date.now(),{waitUntil:'domcontentloaded'})
+ }
  const output=page.locator('#checkStats')
  const retry=page.locator('#packRetry')
  let retries=0

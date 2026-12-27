@@ -3,8 +3,11 @@ const noop=()=>{};const g=new Proxy({canvas:null,measureText:t=>({width:t.length
 const els={};const el=id=>els[id]??=( {id,value:'',textContent:'',style:{},classList:{toggle:noop},dataset:{},append:noop,addEventListener:noop,querySelector:()=>({textContent:''}),getBoundingClientRect:()=>({width:900,height:500,left:0,top:0}),getContext:()=>new Proxy({...g,canvas:els[id]},{get:(o,k)=>k in o?o[k]:noop,set:(o,k,v)=>(o[k]=v,true)})});
 const sandbox={console,Math,performance:{now:()=>0},devicePixelRatio:1,document:{getElementById:el,createElement:()=>el('option'+Math.random()),querySelectorAll:()=>[],addEventListener:noop},window:{addEventListener:noop},requestAnimationFrame:noop};vm.createContext(sandbox);
 const code=['geo','runways'].map(f=>fs.readFileSync(__dirname+'/../'+f+'.js','utf8')).join(';\n')
-function test(){
- if(process.env.UI){
+function test(browser=false){
+ const results=[]
+ const env=browser?{SCHOOL:true}:process.env
+ const verify=(ok,why)=>{if(!ok)throw Error(why)}
+ if(env.UI){
  const ids=Array.from(html.matchAll(/\bid="([^"]+)"/g),m=>m[1])
  assert.equal(ids.length,new Set(ids).size)
  for(const [,id] of source.matchAll(/\$\('([^']+)'\)/g))assert(ids.includes(id),id)
@@ -33,12 +36,12 @@ function test(){
  console.log('Website controls passed')
  return
  }
- if(process.env.STARTS){
+ if(env.STARTS){
  let errors={},n=0,tot=0
  function fail(k){errors[k]=(errors[k]||0)+1}
  for(const a of airports)for(const b of airports)if(a!==b)for(const type of Object.keys(aircrafts)){
- for(const start of ['ground','air','approach','shortAir']){
- setup({dep:a[0],arr:b[0],aircraft:type,weather:Object.keys(weathers)[n%5],start:start==='shortAir'?'air':start,quick:start==='shortAir'})
+ for(const weather of Object.keys(weathers))for(const start of ['ground','air','approach','shortAir','shortGround']){
+ setup({dep:a[0],arr:b[0],aircraft:type,weather,start:start==='shortAir'?'air':start==='shortGround'?'ground':start,quick:start.startsWith('short')})
  if(![s.x,s.z,s.alt,s.hdg,s.spd,target().d,target().h].every(Number.isFinite))fail('invalid')
  if(start==='approach'){
  if(Math.abs(target().d-3)>.01)fail('incorrect approach distance')
@@ -102,11 +105,23 @@ function test(){
  if(ramp)endRamp()
  return [s.landed&&!off&&!s.crash, Math.round(s.time),s.contact?.failure||(!s.landed?'timeout':off?'off':'ok'),Math.round(s.spd),Math.round(s.alt),Math.round(target().d*6076),s.contact?.rate]
  }
- if(process.env.SCHOOL){
- webgl={rampReady:true}
+ if(env.SCHOOL){
+ if(!browser)webgl={rampReady:true}
  function tick(n){for(let j=0;j<n;j++)step(.04)}
  for(let i of syllabus){
- enroll(i);$('reportGo').onclick();endRamp()
+ if(browser){
+ show('training')
+ const button=document.querySelector('[data-course="'+i+'"]')
+ verify(!button.disabled&&document.querySelectorAll('[data-course]:disabled').length===syllabus.length-rankOf(i),'Course locks '+i)
+ button.click()
+ verify(attempt.i===i&&attempt.phase==='brief','Briefing '+i)
+ $('reportGo').click()
+ }else{enroll(i);$('reportGo').onclick()}
+ endRamp()
+ coach()
+ verify(!$('coach').hidden&&$('coachText').textContent,'Missing instructor '+i)
+ toggle('ap');toggle('nav');cycleWeather()
+ verify(!s.ap&&!s.nav&&s.weather===mission.weather,'Lesson settings '+i)
  if(i===9){toggle('engine');toggle('brake');keys.add('Digit0');while(s.spd<9&&s.time<12)step(.04);keys.clear();s.throttle=0;toggle('brake');tick(80)}
  else if(i===0){toggle('engine');toggle('brake');s.throttle=1;while(s.spd<58&&s.time<25)step(.04);keys.add('ArrowDown');tick(650);changeFlaps(-1);tick(1000)}
  else if(i===1||i===4){keys.add(s.alt<3000?'ArrowDown':'ArrowUp');tick(340);keys.clear();tick(1210)}
@@ -114,13 +129,14 @@ function test(){
  else if(i===7){toggle('engine');toggle('brake');s.throttle=1;tick(180);toggle('brake');tick(120)}
  else console.log(fly(),attempt.ils)
  console.log(i,mission.title,attempt.phase,$('reportBody').textContent)
- assert(records[i])
+ verify(records[i]&&attempt.passed&&!s.ap&&!s.nav,mission.title+' '+$('reportBody').textContent)
+ results.push([mission.title,records[i].score,$('reportBody').textContent])
  }
- return
+ return results
  }
  let total=0,errors={},samples={},times={}
- for(const a of airports.slice(0,+process.env.LIMIT||28))for(const b of airports)if(a!==b)for(const type of Object.keys(aircrafts)){
- setup({dep:a[0],arr:b[0],aircraft:type,weather:'clear',start:process.env.FINAL?'approach':'ground',quick:!process.env.FINAL})
+ for(const a of airports.slice(0,+env.LIMIT||28))for(const b of airports)if(a!==b)for(const type of Object.keys(aircrafts)){
+ setup({dep:a[0],arr:b[0],aircraft:type,weather:'clear',start:env.FINAL?'approach':'ground',quick:!env.FINAL})
  const r=fly()
  total++
  if(!r[0]){const k=type+' '+r[2];errors[k]=(errors[k]||0)+1;samples[k]??=[a[0],b[0],r]}
@@ -129,4 +145,5 @@ function test(){
  console.log(total,errors,samples,times)
  assert.deepStrictEqual(errors,{})
 }
-new Function(...Object.keys(sandbox),'localStorage','assert','html','source','noop',code+';\n'+source+';\n('+test.toString()+')()')(...Object.values(sandbox),{getItem:()=>null,setItem:noop},assert,html,source,noop)
+module.exports=test
+if(require.main===module)new Function(...Object.keys(sandbox),'localStorage','assert','html','source','noop',code+';\n'+source+';\n('+test.toString()+')()')(...Object.values(sandbox),{getItem:()=>null,setItem:noop},assert,html,source,noop)
