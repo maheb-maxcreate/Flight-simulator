@@ -1,0 +1,77 @@
+const {chromium}=require('playwright-core')
+const fs=require('node:fs')
+const html=fs.readFileSync('index.html','utf8')
+const version=html.match(/FLIGHT SIMULATOR · ([\d.]+)/)[1]
+const codes=Array.from(html.split('const airports=[')[1].split('];')[0].matchAll(/\['([A-Z]{3})',/g),m=>m[1])
+const routes=codes.flatMap(dep=>codes.filter(arr=>arr!==dep).map(arr=>dep+'-'+arr))
+if(new Set(routes).size!==756)throw Error('Unexpected route count')
+const shard=Number(process.env.SHARD)
+const root='https://maheb-maxcreate.github.io/Flight-simulator/'
+const file='flights-'+shard+'.jsonl'
+const sleep=ms=>new Promise(r=>setTimeout(r,ms))
+async function fly(page,id){
+ const errors=[]
+ page.on('pageerror',e=>errors.push(e.message))
+ page.on('dialog',d=>d.dismiss())
+ await page.goto(root+'?flightcheck='+id+'&build='+version,{waitUntil:'domcontentloaded',timeout:55000})
+ if(await page.locator('.brand small').textContent()!=='FLIGHT SIMULATOR · '+version)throw Error('Waiting for updated build')
+ if(!await page.evaluate(id=>audit&&route.a[0]+'-'+route.b[0]===id,id))throw Error('Incorrect route')
+ for(let i=0;;i++){
+ await page.waitForFunction(()=>audit.start!=null||prepared&&['retry','partial'].includes(prepared.status)||!webgl,null,{timeout:180000})
+ const action=await page.evaluate(i=>{
+ if(!webgl)return 'no WebGL'
+ if(audit.start!=null)return 'started'
+ if(i===0){$('packRetry').click();return 'retry'}
+ if(prepared.status==='partial'){$('packFly').click();return 'started'}
+ return 'base imagery unavailable'
+ },i)
+ if(action==='started')break
+ if(action!=='retry')throw Error(action)
+ }
+ await page.waitForFunction(()=>audit.finished,null,{timeout:250000})
+ const data=await page.evaluate(()=>{
+ const a=audit,p=prepared,ms=a.lastFrame-a.start
+ const phases=Object.fromEntries(Object.entries(a.phases).map(([name,t])=>[name,+(1000*t.frames/t.ms).toFixed(2)]))
+ return {landed:!!s.landed&&!s.crash,flightTime:+s.time.toFixed(2),elapsed:+(ms/1000).toFixed(2),frames:a.frames,fps:+(a.frames*1000/ms).toFixed(2),slowPercent:+(100*a.intervals.filter(t=>t>1000/35).length/a.intervals.length).toFixed(2),phases,rate:s.contact?.rate,missing:p.miss,features:p.featureMiss,gaps:a.gaps,requests:a.requests,blank:a.blank||0,unseen:p.zones.filter(z=>!a.seen.has(z.key)).map(z=>z.name),sources:a.sources,renderer:webgl.frameSource()?.id,tiles:p.queue.filter(t=>t.e.texture).length}
+ })
+ return {...data,errors}
+}
+async function main(){
+ const batch=routes.filter((id,i)=>i%18===shard)
+ if(batch.length!==42)throw Error('Invalid batch')
+ const browser=await chromium.launch({channel:'chrome',args:['--enable-unsafe-swiftshader']})
+ const context=await browser.newContext({viewport:{width:1024,height:768},deviceScaleFactor:2,hasTouch:true,isMobile:true})
+ try{
+ const probe=await context.newPage()
+ for(let k=0;k<15;k++){
+ await probe.goto(root+'?academy&v='+Date.now(),{waitUntil:'domcontentloaded'}).catch(()=>{})
+ if(await probe.evaluate(()=>document.querySelector('.brand small')?.textContent).catch(()=>null)==='FLIGHT SIMULATOR · '+version)break
+ await sleep(12000)
+ }
+ await probe.close()
+ for(const id of batch){
+ let record
+ for(let n=0;n<2;n++){
+ const page=await context.newPage()
+ try{record={id,...await fly(page,id)};break}
+ catch(e){record={id,error:e.message.slice(0,200)};if(!n)await sleep(6000)}
+ finally{await page.close().catch(()=>{})}
+ }
+ fs.appendFileSync(file,JSON.stringify(record)+'\n')
+ console.log(JSON.stringify(record))
+ }
+ }finally{await browser.close()}
+}
+async function report(){
+ const rows=fs.readdirSync('.').filter(f=>/^flights-\d+.jsonl$/.test(f)).flatMap(f=>fs.readFileSync(f,'utf8').trim().split('\n').map(s=>JSON.parse(s)))
+ const byId=new Map(rows.map(r=>[r.id,r]))
+ const all=routes.map(id=>byId.get(id)||{id,error:'No result'})
+ const ok=r=>r.landed&&!r.errors.length&&!r.blank&&!r.gaps&&!r.missing&&!r.requests&&!r.unseen.length
+ const total=f=>all.filter(f).length
+ const msg=['## Skyline Flight '+version+' · Chrome tablet profile','',total(r=>r.landed)+' / 756 stopped safely · '+total(ok)+' clean replays · '+total(r=>r.fps>=35)+' averaged at least 35 FPS.','','1024 × 768 at 2×. SF-172, clear weather, short flights. Slow frames took over 28.57 ms. Coverage measures tile availability, not image sharpness.','','| Route | Landed | FPS | Slow % | Missing tiles | Missing feature sets | Gaps | New requests |','|---|---|---:|---:|---:|---:|---:|---:|',...all.map(r=>'| '+[r.id,r.landed?'Yes':'No',r.fps,r.slowPercent,r.missing,r.features,r.gaps,r.requests].join(' | ')+' |')]
+ fs.writeFileSync('results.json',JSON.stringify(all,null,2))
+ fs.writeFileSync(process.env.GITHUB_STEP_SUMMARY,msg.join('\n')+'\n')
+ console.log(msg[2])
+ if(total(ok)!==756||total(r=>r.fps>=35)!==756)process.exitCode=1
+}
+;(process.env.REPORT?report():main()).catch(e=>{console.error(e);process.exitCode=1})

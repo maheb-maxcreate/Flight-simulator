@@ -1400,7 +1400,8 @@ function create(canvas){
  x2=X+(x2-X)*l;y2=Y+(y2-Y)*l
  }
  const sx=(x2-x)/N,sy=(y2-y)/N
- const fog=clamp((r*f-1450)*.0109,0,256)|0
+ const distance=r*f
+ const fog=clamp((distance-2050)*.009+Math.max(0,distance-16200)*.006,0,256)|0
  if(fog===256){for(let j=i;j<i+N;j++)if(!Z[j])out[j]=haze;i+=N;continue}
  const end=i+N
  if(seas.length){
@@ -1458,7 +1459,7 @@ function create(canvas){
  for(let j=0;j<trees.length;j+=5){
  const x=trees[j]-eye[0],y=trees[j+1]-eye[1],z=trees[j+2]-eye[2]
  const d=x*forward[0]+y*forward[1]+z*forward[2]
- if(d<1||d>6900)continue
+ if(d<1||d>(smoothed>26?4800:6900))continue
  const px=cx+(x*right[0]+y*right[1]+z*right[2])*f/d,py=cy-(x*up[0]+y*up[1]+z*up[2])*f/d
  const r=trees[j+3]*f/d,R=r*1.18
  if(px+r<0||px-r>=w||py+R<0||py-R>=h)continue
@@ -1801,7 +1802,7 @@ function create(canvas){
  const zoneId=p=>p.stop?'stop'+p.stop.index:p.arrival?'in':'out'
  function prepChart(route){
  if(typeof document==='undefined')return null
- const q=route.short,scale=Math.max(6,(q.length+24000)/9000)
+ const q=route.short,scale=Math.max(5,(q.length+24000)/11200)
  const map=document.createElement('canvas')
  map.width=1024;map.height=Math.ceil((q.length+24000)/scale)
  const pen=map.getContext('2d')
@@ -1809,6 +1810,25 @@ function create(canvas){
  const wide=document.createElement('canvas')
  wide.width=1024;wide.height=Math.ceil((q.length+42000)/32)
  return {map,pen,scale,origin:map.height-8000/scale,wide,outer:wide.getContext('2d',{willReadFrequently:true})}
+ }
+ function sharpenDistance(pixels){
+ const row=new Uint8Array(3072)
+ for(let y=0;y<pixels.length/1024;y++){
+ const start=y*1024,k=(y%3)*1024
+ for(let x=0;x<1024;x++){
+ const p=pixels[start+x]
+ row[k+x]=((p&255)+((p>>7)&510)+((p>>16)&255))>>2
+ }
+ if(y<2)continue
+ const mid=(k+2048)%3072,prev=(k+1024)%3072
+ for(let x=1;x<1023;x++){
+ const i=start-1024+x,p=pixels[i],v=row[mid+x]
+ if(!p||!pixels[i-1]||!pixels[i+1]||!pixels[i-1024]||!pixels[i+1024])continue
+ const d=4*v-row[mid+x-1]-row[mid+x+1]-row[prev+x]-row[k+x]
+ const gain=clamp(Math.round(d*.145),-12,12)
+ if(gain)pixels[i]=0xff000000|clamp((p&255)+gain,0,255)|(clamp(((p>>8)&255)+gain,0,255)<<8)|(clamp(((p>>16)&255)+gain,0,255)<<16)
+ }
+ }
  }
  function chartTile(job,e,img){
  if(!job.chart)return
@@ -1857,6 +1877,7 @@ function create(canvas){
  }
  function retryPack(){
  if(!pack||!['retry','partial'].includes(pack.status))return
+ if(pack.atlas?.far)return planPack(pack.route)
  const keep=new Map()
  for(const z of pack.zones)for(const e of z.tiles)if(e.texture){
  keep.set([z.key,e.zoom,e.rawX,e.y].join('/'),{texture:e.texture,id:e.id,status:'ready'})
@@ -2298,6 +2319,8 @@ function create(canvas){
  job.atlas.far=new Uint32Array(pen.getImageData(0,0,1024,map.height).data.buffer)
  const {wide,outer}=job.chart
  job.atlas.wide=new Uint32Array(outer.getImageData(0,0,1024,wide.height).data.buffer)
+ sharpenDistance(job.atlas.far)
+ sharpenDistance(job.atlas.wide)
  job.atlas.origin=wide.height-500
  wide.width=map.width=1
  const {unit,top,data,far}=job.atlas,{scale,origin}=job.chart
@@ -3426,18 +3449,18 @@ function monument(m,kind,x,y,z,h,code){
  else if(smoothed<21&&resolution<.98)resolution=Math.min(1,resolution+.025)}
  lastDraw=s.paused?0:stamp
  if(scene&&pack.atlas?.far&&!s.sharp&&!s.paused&&camera===1){
- pack.lag=smoothed>38?(pack.lag||0)+1:0
+ pack.lag=smoothed>(tablet?32:38)?(pack.lag||0)+1:0
  const warmup=pack.warmFrames>0&&pack.warmFrames<=5&&!pack.warmed
  if(warmup&&pack.warmFrames===5)pack.warmed=true
- if(pack.lag>=(tablet?20:3)||blockedFrame||warmup&&pack.lag>=3&&smoothed>62)pack.cpu=true
+ if(pack.lag>=(tablet?9:3)||blockedFrame||warmup&&pack.lag>=3&&smoothed>62)pack.cpu=true
  }
  const fast=scene&&(slowGPU||pack.cpu)&&pack.atlas?.far&&!s.sharp&&camera===1&&['clear','crosswind'].includes(s.weather)
- if(fast&&!fastActive){fastScale=1;fastChange=stamp+550;fastSpare=fastOver=0}
+ if(fast&&!fastActive){fastScale=1;fastChange=stamp+330;fastSpare=fastOver=0}
  fastActive=!!fast
  if(fast&&!s.paused){
- fastOver=smoothed>28?fastOver+1:0
+ fastOver=smoothed>26.5?fastOver+1:0
  fastSpare=smoothed<20?fastSpare+1:0
- if(stamp>=fastChange&&fastOver>=6&&fastScale>.8){
+ if(stamp>=fastChange&&fastOver>=4&&fastScale>.8){
  fastScale=Math.max(.8,fastScale-.1)
  fastChange=stamp+650;fastOver=0
  }else if(stamp>=fastChange&&fastSpare>85&&fastScale<1){

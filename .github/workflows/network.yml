@@ -1,0 +1,51 @@
+name: All 756 flights
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/network.yml']
+permissions:
+  contents: read
+jobs:
+  routes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: npm install --no-save --ignore-scripts playwright-core@1.55.0
+      - run: node tests/network-flight.cjs
+        env:
+          SHARD: ${{ matrix.shard }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: flights-${{ matrix.shard }}
+          path: flights-*.jsonl
+          retention-days: 7
+  results:
+    if: always()
+    needs: routes
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+      - run: npm install --no-save --ignore-scripts playwright-core@1.55.0
+      - run: node tests/network-flight.cjs
+        env:
+          REPORT: 1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: all-routes
+          path: results.json
+          retention-days: 30
