@@ -35,6 +35,7 @@ jobs:
             water*.png
             atlantic*.png
             approach.png
+            final.png
             labrador.png
             inset.png
           retention-days: 3

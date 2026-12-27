@@ -8,9 +8,10 @@ async function main(){
  page.on('request',request=>{if(request.url().startsWith('https://maheb-maxcreate.github.io/'))console.log('Site request',request.resourceType(),new URL(request.url()).pathname)})
  const errors=[]
  page.on('pageerror',e=>{errors.push(e.message);console.error(e.message)})
+ const london=process.env.DEST==='LHR',count=london?7:16
  const version=fs.readFileSync('index.html','utf8').match(/FLIGHT SIMULATOR · ([\d.]+)/)[1]
  for(let i=0;i<10;i++){
- await page.goto('https://maheb-maxcreate.github.io/Flight-simulator/?flightcheck=JFK-BOS&build='+version+'&check='+Date.now(),{waitUntil:'domcontentloaded'})
+ await page.goto('https://maheb-maxcreate.github.io/Flight-simulator/?flightcheck=JFK-'+(london?'LHR':'BOS')+'&build='+version+'&check='+Date.now(),{waitUntil:'domcontentloaded'})
  if(await page.getByText('FLIGHT SIMULATOR · '+version).isVisible())break
  await page.goto('about:blank')
  await new Promise(r=>setTimeout(r,15000))
@@ -32,8 +33,8 @@ async function main(){
  await page.locator('#shots').screenshot({path:'checkpoints.png'})
  const shots=page.locator('#shots button')
  assert(await page.evaluate(()=>audit.gaps===0&&s.landed&&!s.ap&&!s.nav))
- assert.equal(await shots.count(),16)
- assert.equal(await shots.locator('canvas').count(),16)
+ assert.equal(await shots.count(),count)
+ assert.equal(await shots.locator('canvas').count(),count)
  await shots.first().click()
  await shots.first().locator('canvas').screenshot({path:'departure.png'})
  await shots.first().click()
@@ -44,7 +45,7 @@ async function main(){
  await shots.last().click()
  await shots.last().locator('canvas').screenshot({path:'arrival.png'})
  const metrics=await page.locator('#checkStats').innerText()
- for(const phase of ['Takeoff','Climb','Cities','Approach','Rollout'])assert(metrics.includes(phase),phase)
+ for(const phase of ['Takeoff','Climb',london?'Ocean':'Cities','Approach','Rollout'])assert(metrics.includes(phase),phase)
  const sound=page.locator('#sound')
  await sound.click()
  await page.getByRole('button',{name:'Flight audio · On',exact:true}).waitFor({timeout:3000})
@@ -53,15 +54,19 @@ async function main(){
  console.log('Audio on and off passed')
  assert.equal(await page.locator('.brand small').textContent(),'FLIGHT SIMULATOR · '+version)
  assert.deepEqual(errors,[])
- assert.match(metrics,/· 0 frames without zoom 16/)
+ if(london){
+ assert.match(metrics,/· 0 uncovered frames/)
+ assert.deepEqual((await shots.allTextContents()).map(v=>v.split(' · ')[0]),['JFK','North Atlantic Ocean','Labrador Sea','North Atlantic Ocean','LHR','Heathrow final','Stopped'])
+ assert(await page.evaluate(()=>audit.atlantic>0))
+ }else assert.match(metrics,/· 0 frames without zoom 16/)
  assert.match(metrics,/· 0 failed captures/)
  assert(metrics.includes('0 elevation / 0 airport / 0 building'))
  console.log('Checkpoint sizes',await page.locator('#shots canvas').evaluateAll(nodes=>nodes.map(c=>[c.width,c.height])))
  assert.match(result,/Stopped .*landing/)
- assert.equal(await page.locator('#shots canvas').count(),16)
+ assert.equal(await page.locator('#shots canvas').count(),count)
  assert.match(result,/· 0 missing tiles · 0 new resources/)
  assert.ok(Number(result.match(/([.\d]+) FPS/)?.[1])>=35)
- await require('./wing-view.cjs')(page)
+ if(!london)await require('./wing-view.cjs')(page)
  assert.equal(await page.locator('.brand small').textContent(),'FLIGHT SIMULATOR · '+version)
  assert.deepEqual(errors,[])
  return

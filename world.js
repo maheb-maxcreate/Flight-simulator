@@ -2165,14 +2165,16 @@ function create(canvas){
  await pendingBlocks.get(z.name)
  const items=blocks.get(z.name)||[]
  if(!z.stop&&geo.mappedFeatures){
- const seen=new Set(),local=[]
+ const seen=new Set(),local=[],roads=[],wood=[]
  const positions=z.points.filter((p,i)=>i%14===0)
  for(const p of positions){
  if(job.cancelled)return
- const surroundings=await geo.mappedFeatures(p.lat,p.lon).catch(()=>[])
+ const surroundings=await geo.mappedFeatures(p.lat,p.lon,false,true).catch(()=>[])
  let used=0
  for(const item of surroundings){
- if(!item.mid||!item.tags.height||item.geometry.length<4||item.geometry.length>60||item.size<65)continue
+ const linear=item.tags.highway||item.tags.wood
+ if(!item.mid||item.geometry.length<2)continue
+ if(!linear&&(!item.tags.height||item.geometry.length<4||item.geometry.length>60||item.size<65))continue
  const id=item.id+':'+item.mid.join(',')
  if(seen.has(id))continue
  seen.add(id)
@@ -2185,14 +2187,16 @@ function create(canvas){
  const p=geo.project(v.lat,v.lon,job.route.a)
  return z.arrival?job.route.short.toLocal(...p):p
  })
+ if(item.tags.wood){wood.push(pts);continue}
+ if(item.tags.highway){roads.push({pts,kind:item.tags.highway});continue}
  local.push({x,z:y,pts,height:clamp(item.tags.height*3.28,10,1250),base:(item.tags.base||0)*3.28})
  if(++used>=125)break
  }
  }
- z.suburbs=local
+ z.suburbs=local;z.roadLines=roads;z.wood=wood
  }
- z.roads=items.filter(f=>f.tags.highway).length
- z.buildings=items.length-z.roads+(z.suburbs?.length||0)
+ z.buildings=items.filter(f=>!f.tags.highway).length+(z.suburbs?.length||0)
+ z.roads=items.filter(f=>f.tags.highway).length+(z.roadLines?.length||0)
  if(!items.length)job.featureMiss++
  job.done++
  }
@@ -2811,6 +2815,51 @@ function monument(m,kind,x,y,z,h,code){
  return {cx,cz,spots,total}
  }
  let drawnArea=''
+ function approachScenery(m,route,terrain,zone){
+ const q=route.short
+ function safe(x,z){
+ const d=q.station(x,z)
+ return d>zone.limits[0]+40&&d<zone.limits[1]-40&&!route.runways.some(r=>window.SkylineGeo.contains(r,x,z,120))
+ }
+ let segments=0
+ for(const {pts,kind} of zone.roadLines){
+ const major=['motorway','trunk','primary'].includes(kind)
+ const radius=major?19:kind==='minor'?8:12
+ for(let j=1;j<pts.length&&segments<650;j++){
+ const [x,z]=pts[j-1],[u,v]=pts[j],len=Math.hypot(u-x,v-z)
+ if(len<16||len>1450||!safe(x,z)||!safe(u,v)||!safe((x+u)/2,(z+v)/2))continue
+ const dx=(u-x)/len,dz=(v-z)/len
+ const y=terrain(x,z)+2.6,end=terrain(u,v)+2.6
+ const strip=(width,offset,color)=>{
+ const a=width*dz,b=width*dx
+ m.quad([x+a,y+offset,z-b],[u+a,end+offset,v-b],[u-a,end+offset,v+b],[x-a,y+offset,z+b],color,1,[0,1,0])
+ }
+ strip(radius,0,major?[.221,.234,.26]:[.305,.31,.315])
+ if(major)strip(.61,.22,[.77,.75,.68])
+ if(len>75&&kind!=='minor')streets.push({x,z,y:y+.32,dx,dz,id:streets.length,length:len})
+ segments++
+ }
+ }
+ let count=0
+ for(const pts of zone.wood){
+ const xs=pts.map(v=>v[0]),zs=pts.map(v=>v[1])
+ const x0=Math.min(...xs),z0=Math.min(...zs),w=Math.max(...xs)-x0,h=Math.max(...zs)-z0
+ for(let i=0;i<Math.min(120,w*h/480)&&count<320;i++){
+ const x=x0+w*random(x0,i),z=z0+h*random(z0,i+12)
+ if(!safe(x,z))continue
+ let inside=false
+ for(let a=0,b=pts.length-1;a<pts.length;b=a++){
+ if((zs[a]>z)!==(zs[b]>z)&&x<xs[a]+(xs[b]-xs[a])*(z-zs[a])/(zs[b]-zs[a]))inside=!inside
+ }
+ if(!inside)continue
+ const y=terrain(x,z),seed=random(x,z),r=10+seed*13
+ const c=[.135+.104*seed,.226+.13*random(z,x),.098+.075*seed]
+ m.ellipsoid(x,y+1.12*r,z,r,r*1.26,r*.94,c,2,5,3)
+ count++
+ }
+ }
+ zone.trees=count
+ }
  function cityBlocks(route,terrain,ends,near=[]){
  const area=ends.join(',')+'|'+near.map(p=>p.index).join(',')+'|'+structureRevision+'|'+demVersion+'|'+route.reliefKey
  if((cityRoute===route&&drawnVersion===cityVersion&&drawnArea===area)||!window.SkylineGeo)return
@@ -2856,6 +2905,7 @@ function monument(m,kind,x,y,z,h,code){
  }
  }
  }
+ if(baking?.roadLines)approachScenery(m,route,terrain,baking)
  for(const p of real){
  if(route.landmarks.some(l=>Math.hypot(l.x-p.x,l.z-p.z)<195))continue
  extrude(p.pts,terrain(p.x,p.z),p.height,p.base)

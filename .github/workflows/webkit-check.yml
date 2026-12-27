@@ -8,6 +8,12 @@ permissions:
   contents: read
 jobs:
   webkit:
+    strategy:
+      fail-fast: false
+      matrix:
+        dest: [LHR, BOS]
+    env:
+      DEST: ${{ matrix.dest }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -20,7 +26,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: webkit-flight
+          name: webkit-flight-${{ matrix.dest }}
           path: |
             checkpoints.png
             city.png

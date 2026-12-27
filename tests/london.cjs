@@ -48,7 +48,7 @@ for(let i=0;i<160&&!run('audit.finished');i++){total=calls=0;sandbox.performance
 assert(frameStats.reduce((sum,item)=>sum+item[0],0)/frameStats.length<140000)
 console.log('PER FRAME',frameStats.reduce(([a,b],[x,y])=>[a+x,b+y],[0,0]).map(i=>Math.round(i/frameStats.length)),'SAMPLE',frameStats[55])
 console.log(run("[$('checkStats').textContent,...audit.seen]"))
-assert(run('s.landed&&!audit.gaps&&audit.seen.size===prepared.zones.length+1&&audit.atlantic>0'))
+assert(run('s.landed&&!audit.gaps&&audit.seen.size===prepared.zones.length+2&&audit.atlantic>0'))
 assert.equal(requests,before);assert(!active);console.log('Ordered terrain passes',batches)
 run("$('sharpBtn').onclick()")
 assert(run("s.sharp"))

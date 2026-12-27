@@ -93,7 +93,7 @@ function decodeMap(buffer,x,y){
  if(id===3)names.push(string(v))
  if(id===4)values.push(v)
  })
- if(!['building','transportation','aeroway'].includes(layer)||!extent)return
+ if(!['building','transportation','aeroway','landcover'].includes(layer)||!extent)return
  const labels=values.map(range=>{
  let value
  read(...range).fields((i,v)=>{
@@ -122,6 +122,7 @@ function decodeMap(buffer,x,y){
  if(k==='render_min_height')base=Number(v)
  }
  if(layer==='transportation'&&!['motorway','trunk','primary','secondary','tertiary','minor'].includes(category))continue
+ if(layer==='landcover'&&category!=='wood')continue
  if(layer==='aeroway'&&category!=='taxiway')continue
  const stream=read(...geometry)
  let u=0,v=0,ring=[]
@@ -142,7 +143,7 @@ function decodeMap(buffer,x,y){
  const mid=tileGeo(x+mx/extent,y+my/extent,14)
  const size=area*.5*(2445.98*Math.cos(mid[0]*R)/extent)**2
  if(layer==='building'&&size<22)return
- const t=layer==='building'?{height:h||6,base:base||0}:layer==='aeroway'?{aeroway:'taxiway'}:{highway:category}
+ const t=layer==='landcover'?{wood:true}:layer==='building'?{height:h||6,base:base||0}:layer==='aeroway'?{aeroway:'taxiway'}:{highway:category}
  features.push({id:id||features.length+1,type:'way',geometry:coords,tags:t,mid,size})
  }
  while(stream.more()){
@@ -161,7 +162,7 @@ function decodeMap(buffer,x,y){
  })
  return features
 }
-async function mappedFeatures(lat,lon,airport=false){
+async function mappedFeatures(lat,lon,airport=false,landscape=false){
  if(typeof TextDecoder==='undefined'||typeof AbortController==='undefined')return []
  if(!tilePattern)tilePattern=readMap('https://tiles.openfreemap.org/planet','json').then(v=>v.tiles[0]).catch(()=>{tilePattern=null;return null})
  const pattern=await tilePattern
@@ -178,10 +179,11 @@ async function mappedFeatures(lat,lon,airport=false){
  }
  jobs.push(vectorCache.get(url))
  }
- const buildings=[],roads=[]
+ const buildings=[],roads=[],woods=[]
  for(const tile of await Promise.all(jobs))for(const f of tile){
  const distance=Math.hypot((f.mid[0]-lat)*111320,(f.mid[1]-lon)*111320*Math.cos(lat*R))
  if(distance>(airport?2050:1050))continue
+ if(f.tags.wood){if(landscape)woods.push(f);continue}
  if(f.tags.aeroway){if(airport)roads.push(f);continue}
  if(f.tags.highway){if(!airport)roads.push(f);continue}
  if(airport&&f.size<850)continue
@@ -189,7 +191,7 @@ async function mappedFeatures(lat,lon,airport=false){
  buildings.push({rank,f})
  }
  buildings.sort((a,b)=>a.rank-b.rank)
- return [...roads.slice(0,airport?900:130),...buildings.slice(0,airport?90:480).map(({f})=>f)]
+ return [...woods.slice(0,32),...roads.slice(0,airport?900:130),...buildings.slice(0,airport?90:480).map(({f})=>f)]
 }
 
 async function fetchFeatures(q,ms){
