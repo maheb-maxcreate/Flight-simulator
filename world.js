@@ -454,7 +454,7 @@ function planeGeometry(m,type,state={}){
  strip(points,normals,shader||(()=>[color,mat]),mat)
  }
  function tube(a,b,width,col=alloy,mat=13,count=8,end=width){
- if(state.lite)count=Math.max(6,Math.ceil(count*.61))
+ if(state.lite)count=Math.max(5,Math.ceil(count*.56))
  const axis=unit(b.map((v,j)=>v-a[j])),u=unit(cross(axis,Math.abs(axis[1])>.95?[1,0,0]:[0,1,0])),v=cross(axis,u)
  let p=[[],[]],n=[[],[]]
  for(let j=0;j<=count;j++){
@@ -487,7 +487,7 @@ function planeGeometry(m,type,state={}){
  return [side*r*(w*Math.sqrt(Math.max(.001,1-((h-y)/v)**2))+delta),h*r,z*L]
  }
  function band(side,start,end,base,height,col){
- const steps=state.lite?38:80
+ const steps=state.lite?26:80
  for(let i=0;i<steps;i++){
  const a=start+(end-start)*i/steps,b=a+(end-start)/steps
  const at=(z,f)=>skin(side,z,base(z)+height*f)
@@ -608,7 +608,7 @@ function planeGeometry(m,type,state={}){
  const a=U[i-1],b=U[i],d=V[j-1],e=V[j]
  let seam=!state.lite&&j===4||j===10||(!tail&&j>=8&&(b-a<.004))
  for(let t of [-1,1]){
- let col=seam?[.22,.26,.3]:j<=2?alloy:mil||cargo?paint:prop||biz?enamel:t<0?[.58,.63,.68]:j>=8?[.77,.799,.818]:[.829,.847,.866]
+ let col=seam?[.22,.26,.3]:!tail&&a>=.91&&prop?(a>=.97?trim:navy):j<=2?alloy:mil||cargo?paint:prop||biz?(d>=.71?[.76,.80,.84]:enamel):t<0?[.58,.63,.68]:j>=8?[.77,.799,.818]:[.829,.847,.866]
  m.quad(pt(a,d,t),pt(b,d,t),pt(b,e,t),pt(a,e,t),col,j<=2?13:11)
  }
  if(b===1)m.quad(pt(1,d,1),pt(1,e,1),pt(1,e,-1),pt(1,d,-1),navy,11)
@@ -1101,6 +1101,31 @@ function create(canvas){
  const temp=new Float64Array(12)
  let citySurface=false,backdrop=false,fade=0
  let bands,tangentX,tangentZ,alongWall,acrossWall,wallU,wallV,glazed,reflection,concrete,pavement,half,runwayY,runwayX,uxR,uyR,rxR,ryR,fxR,fyR,lengthR
+ function pavementSpan(y,l,r,z,delta){
+ const first=y*w+l,end=y*w+r,u=l-cx,v=cy-y
+ const x=fxR+rxR*u+uxR*v,d=fyR+ryR*u+uyR*v
+ const flags=pavement.flags,wear=pavement.wear,slabs=pavement.slabs,paint=bands.paint,rubber=bands.wear
+ const base=concrete?0xff747a7d:0xff514e4b
+ const scale=1/(z*f),dx=rxR*scale*8,ds=ryR*scale*4
+ let q0=(runwayX+x*scale)*8+pavement.offset,j0=(runwayY+d*scale)*4
+ const flat=Math.abs(delta)*(r-l)<z*1e-6
+ const offset=runwayX*8+pavement.offset
+ const gain=Math.min(1,z*72),haze=Math.max(0,1-z*170)*15
+ for(let i=first;i<end;i++,z+=delta,q0+=dx,j0+=ds){
+ if(z<Z[i])continue
+ Z[i]=z
+ let q,j
+ if(flat){q=q0|0;j=j0|0}
+ else{
+ const k=1/(z*f),n=i-first
+ q=offset+(x+rxR*n)*k*8|0;j=(runwayY+(d+ryR*n)*k)*4|0
+ }
+ const flag=flags[q],seam=z>.0032&&((flag&128)||concrete&&j%88===0)
+ const grain=grit[((q>>1)&255)+((j&255)<<8)]
+ const tint=grain*gain+slabs[q]+haze-(seam?18:0)-wear[q]*rubber[j]
+ out[i]=((flag&paint[j])?0xffccd6d9:base)+65793*(tint|0)
+ }
+ }
  function triangle(ax,ay,az,bx,by,bz,cx,cy,cz,color,mat){
  if(by<ay){let x=ax,y=ay,z=az;ax=bx;ay=by;az=bz;bx=x;by=y;bz=z}
  if(cy<ay){let x=ax,y=ay,z=az;ax=cx;ay=cy;az=cz;cx=x;cy=y;cz=z}
@@ -1116,6 +1141,7 @@ function create(canvas){
  if(l>=r)continue
  const delta=(b-a)/(B-A)
  let z=a+(l-A)*delta
+ if(mat===-1){pavementSpan(y,l,r,z,delta);continue}
  for(let i=y*w+l,end=y*w+r;i<end;i++,z+=delta){
  if(z<Z[i])continue
  if(mat===-3){
@@ -1126,17 +1152,7 @@ function create(canvas){
  continue
  }
  Z[i]=z
- if(mat===-1){
- const k=1/(z*f),u=i-y*w-w*.5,v=h*.5-y
- const lateral=runwayX+(fxR+rxR*u+uxR*v)*k
- const j=((runwayY+(fyR+ryR*u+uyR*v)*k)*4)|0
- const q=(lateral*8+pavement.offset)|0,flag=pavement.flags[q],band=bands.paint[j]
- const grain=grit[((q>>1)&255)+((j&255)<<8)]*Math.min(1,z*72)
- const seam=z>.0032&&((flag&128)||concrete&&j%88===0)
- const dark=pavement.wear[q]*bands.wear[j]
- const tint=grain+pavement.slabs[q]+(seam?-18:0)-dark+Math.max(0,1-z*170)*15
- out[i]=((flag&band)?0xffccd6d9:concrete?0xff747a7d:0xff514e4b)+65793*(tint|0)
- }else if(!fade&&mat===3&&z>.00046){
+ if(!fade&&mat===3&&z>.00046){
  const x=i-y*w-w*.5,v=h*.5-y,k=1/(z*f)
  const row=(eye[1]+(up[1]*v+forward[1]*f+right[1]*x)*k)*(glazed?.076923:.09524)
  const bay=alongWall+(acrossWall+wallU*x+wallV*v)*k
@@ -1255,7 +1271,7 @@ function create(canvas){
  citySurface=key==='city'
  for(const batch of part.batches){
  const {center,radius}=batch.bounds
- if(Math.hypot(center[0]-eye[0],center[2]-eye[2])>radius+5700||!visibleTile(batch,cam,cam))continue
+ if(Math.hypot(center[0]-eye[0],center[2]-eye[2]) >radius+(batch.fixture?Math.min(f*.81,450):5700)||!visibleTile(batch,cam,cam))continue
  mesh(part.cpu,batch.offset*10,(batch.offset+batch.count)*10,false)
  }
  citySurface=false
@@ -1318,8 +1334,11 @@ function create(canvas){
  if(u<1||v<1||u>=w-1||v>=h-1)continue
  const i=u+v*w
  if(1/d>=Z[i]){
- const glow=Math.min(136,38000/d)|0
+ const glow=Math.min(166,44000/d)|0
  for(const offset of [-1,1,-w,w])out[i+offset]=blendColor(out[i+offset],0xff3834ff,glow)
+ if(d<320&&u>2&&u<w-3&&v>2&&v<h-3){
+ for(const offset of [-2,2,-2*w,2*w,w-1,w+1,-w-1,-w+1])out[i+offset]=blendColor(out[i+offset],0xff2020ff,65)
+ }
  out[i]=0xff474aff
  }
  }
@@ -1377,14 +1396,16 @@ function create(canvas){
  const stride=name==='lights'?10:30,cell=name==='city'?920:1500
  const groups=new Map()
  for(let j=0;j<data.length;j+=stride){
- const key=Math.floor(data[j]/cell)+','+Math.floor(data[j+2]/cell)
+ const fixture=name==='airport'&&data[j+9]===2&&Math.abs(data[j+10]-data[j])<1.5&&Math.abs(data[j+12]-data[j+2])<1.5&&Math.abs(data[j+20]-data[j])<1.5&&Math.abs(data[j+22]-data[j+2])<1.5
+ const step=fixture?240:cell
+ const key=(fixture?'small':'')+Math.floor(data[j]/step)+','+Math.floor(data[j+2]/step)
  let bucket=groups.get(key)
  if(!bucket){bucket=[];groups.set(key,bucket)}
  bucket.push(j)
  }
  let p=0
  const batches=[],array=new Float32Array(data.length)
- for(const indices of groups.values()){
+ for(const [key,indices] of groups){
  const offset=p/10
  let x0=Infinity,x1=-Infinity,y0=Infinity,y1=-Infinity,z0=Infinity,z1=-Infinity
  for(const j of indices)for(let k=j;k<j+stride;k+=10){
@@ -1393,7 +1414,7 @@ function create(canvas){
  for(let v=0;v<10;v++)array[p++]=data[k+v]
  }
  const bounds={center:[(x0+x1)/2,(y0+y1)/2,(z0+z1)/2],radius:Math.hypot(x1-x0,y1-y0,z1-z0)*.5}
- batches.push({bounds,offset,count:p/10-offset})
+ batches.push({bounds,offset,count:p/10-offset,fixture:key.startsWith("small")})
  }
  return {array,batches}
  }
@@ -1422,6 +1443,7 @@ function create(canvas){
  const [x,,z]=view.eye
  let start=0,n=0
  for(const b of fixed.batches){
+ if(view&&b.fixture&&!cityPass&&Math.hypot(b.bounds.center[0]-view.eye[0],b.bounds.center[2]-view.eye[2])>b.bounds.radius+1500)continue
  const {center,radius}=b.bounds
  if(Math.hypot(center[0]-x,center[2]-z)>9400+radius||!visibleTile(b,view,view))continue
  if(n&&start+n!==b.offset){gl.drawArrays(mode,start,n);n=0}
@@ -1705,7 +1727,7 @@ function create(canvas){
  z.top=top
  if(us&&lat>40.995&&lat<42.87&&lon> -73.57&&lon< -70&&typeof window.fetch==='function'&&z.tiles.length<115){
  const [a,b]=geo.mercator(lat,lon,18)
- const radius=1.14
+ const radius=z.stop?1.38:1.14
  for(let j=Math.floor(b-radius);j<=Math.floor(b+radius);j++)for(let i=Math.floor(a-radius);i<=Math.floor(a+radius);i++)tile(18,i,j)
  }
  for(const [level,radius] of [[9,.68],[top-2,1.24],[top,1.48]]){
@@ -1745,7 +1767,8 @@ function create(canvas){
  const ny=lon> -74.1&&lon< -73.6&&lat>40.5&&lat<41
  const ri=lon> -71.84&&lon< -71.2&&lat>41.3&&lat<41.91
  
- if(!ny&&!ri&&lat>41&&lat<42.87&&lon> -73.57&&lon< -70)continue
+ const logan=lat>42.29&&lat<42.385&&lon> -71.036&&lon< -70.9
+ if(!ny&&!ri&&!logan&&lat>41&&lat<42.87&&lon> -73.57&&lon< -70)continue
  e.detailSource=ny?'NYS ITS':ri?'RIGIS':'NAIP'
  const service=ny?'https://orthos.its.ny.gov/arcgis/rest/services/wms/Latest/MapServer/export':ri?'https://maps.edc.uri.edu/rigis/rest/services/IMG/RI_202108_RGB_3in_web/ImageServer/exportImage':'https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPPlus/ImageServer/exportImage'
  const params='?bbox='+encodeURIComponent(box)+'&bboxSR=3857&imageSR=3857&size=1024%2C1024&format=jpg&f=image'

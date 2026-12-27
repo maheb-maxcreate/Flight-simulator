@@ -39,6 +39,8 @@ async function main(){
  console.log('Checkpoints',await page.locator('#shots button').allTextContents())
  await page.locator('#shots').screenshot({path:'checkpoints.png'})
  const shots=page.locator('#shots button')
+ assert.equal(await shots.count(),16)
+ assert.equal(await shots.locator('canvas').count(),16)
  await shots.first().click()
  await shots.first().locator('canvas').screenshot({path:'departure.png'})
  await shots.first().click()
