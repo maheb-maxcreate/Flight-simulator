@@ -59,6 +59,7 @@ async function main(){
  await sound.click()
  await page.getByRole('button',{name:'Flight audio · Off',exact:true}).waitFor({timeout:3000})
  console.log('Audio on and off passed')
+ assert.equal(await page.locator('.brand small').textContent(),'FLIGHT SIMULATOR · '+version)
  assert.deepEqual(errors,[])
  assert.match(metrics,/· 0 frames without zoom 16/)
  assert.match(metrics,/· 0 failed captures/)
@@ -75,6 +76,7 @@ async function main(){
  assert.ok(fps>=35,'Measured '+fps+' FPS, target 35 FPS')
  await require('./wing-view.cjs')(page)
  await require('./crossing.cjs')(page,...(tablet?['SFO','HND','North Pacific Ocean']:['JFK','LHR','North Atlantic Ocean']))
+ assert.equal(await page.locator('.brand small').textContent(),'FLIGHT SIMULATOR · '+version)
  assert.deepEqual(errors,[])
  }finally{await browser.close()}
 }

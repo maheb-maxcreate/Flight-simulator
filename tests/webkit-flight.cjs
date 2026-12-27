@@ -50,6 +50,7 @@ async function main(){
  await sound.click()
  await page.getByRole('button',{name:'Flight audio · Off',exact:true}).waitFor({timeout:3000})
  console.log('Audio on and off passed')
+ assert.equal(await page.locator('.brand small').textContent(),'FLIGHT SIMULATOR · '+version)
  assert.deepEqual(errors,[])
  assert.match(metrics,/· 0 frames without zoom 16/)
  assert.match(metrics,/· 0 failed captures/)
@@ -60,6 +61,7 @@ async function main(){
  assert.match(result,/· 0 missing tiles · 0 new resources/)
  assert.ok(Number(result.match(/([.\d]+) FPS/)?.[1])>=35)
  await require('./wing-view.cjs')(page)
+ assert.equal(await page.locator('.brand small').textContent(),'FLIGHT SIMULATOR · '+version)
  assert.deepEqual(errors,[])
  return
  }
