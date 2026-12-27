@@ -97,7 +97,7 @@ body.flightLock{overflow:hidden}
 @media(max-width:700px){#shots{grid-template-columns:repeat(3,1fr)}}
 </style></head>
 <body>
-<header class="top"><div class="brand"><span class="mark">✈</span><div>SKYLINE FLIGHT<small>FLIGHT SIMULATOR · 3.28.3</small></div></div><nav class="nav" aria-label="Main navigation"><button data-page="flight" class="active">Flight deck</button><button data-page="planner">Free flight</button><button data-page="training">Flight academy</button><button data-page="keys">Controls</button></nav><span class="pill" id="topStatus">● READY TO FLY</span></header>
+<header class="top"><div class="brand"><span class="mark">✈</span><div>SKYLINE FLIGHT<small>FLIGHT SIMULATOR · 3.29.0</small></div></div><nav class="nav" aria-label="Main navigation"><button data-page="flight" class="active">Flight deck</button><button data-page="planner">Free flight</button><button data-page="training">Flight academy</button><button data-page="keys">Controls</button></nav><span class="pill" id="topStatus">● READY TO FLY</span></header>
 <main id="flight" class="shell">
 <section><div class="stage" id="stage"><div id="check" hidden><a href="./">Manual flight</a><strong id="checkTitle">JFK → BOS · Test replay</strong><div id="checkStats"></div><div id="shots" hidden></div></div><button id="exitStage" hidden>Exit fullscreen</button><div id="miniMap" hidden></div><div id="report" hidden role="dialog" aria-labelledby="reportTitle"><div class="eyebrow" id="reportTag"></div><h2 id="reportTitle"></h2><p id="reportBody"></p><p id="reportDetail"></p><button class="primary" id="reportGo"></button><button id="retrySchool">Retry</button><button id="backSchool">Academy</button></div>
 <div id="coach" hidden><button id="retryCoach">Retry</button><b id="coachText"></b><span id="coachData"></span><small id="coachPower"></small><div id="schoolPad"><button id="schoolAction">E Start</button><button data-hold="Digit9">9 −</button><button data-hold="Digit0">0 +</button><button id="schoolIdle">Idle</button><button data-hold="ArrowLeft">←</button><button data-hold="ArrowDown">↓ Up</button><button data-hold="ArrowUp">↑ Down</button><button data-hold="ArrowRight">→</button><button id="schoolPause">Pause</button></div><div class="progress"><i id="coachBar"></i></div></div>
@@ -118,8 +118,8 @@ body.flightLock{overflow:hidden}
 <section class="page" id="keys"><div class="eyebrow">Pilot reference</div><h1>Computer & mouse controls</h1><p class="pageintro">PC keyboard, mouse yoke and interactive cockpit. Hold flight controls for continuous input, then release to center. Press E to start, then B to release the parking brake. Hold 0 to accelerate. At the displayed speed hold ↓ or S to lift off. Press B again after touchdown to stop. Use 0 to increase throttle, 9 to decrease and E to start the engine.</p><div class="keys" id="keyList"></div><div class="panel" style="margin-top:14px"><h2 class="title">Mouse yoke</h2><p class="lesson">Drag in the cockpit to look around. Tap the labeled switches or drag the throttle lever up and down. Press M or select Mouse yoke to steer instead. Move left/right to bank, down to pitch up and up to pitch down. Scroll to adjust throttle. Press Esc or toggle Mouse yoke to release. Right-click the scenery to center your yoke. Keyboard inputs override the corresponding mouse axes.</p></div></section>
 <footer class="foot">SKYLINE FLIGHT · <a style="color:#a5c9de" href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md" target="_blank" rel="noopener">Mapzen/Terrarium elevation and source credits</a> · City and airport map features: <a style="color:#a5c9de" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a> · Regional imagery: NYS ITS Geospatial Services, CT ECO / UConn &amp; CT DEEP, RIGIS / RIDOT, MassGIS · Runways: OurAirports (public domain) · Imagery: <a style="color:#a5c9de" href="https://www.usgs.gov/programs/national-geospatial-program" target="_blank" rel="noopener">USGS National Geospatial Program</a> · <a style="color:#a5c9de" href="https://earthobservatory.nasa.gov/features/BlueMarble" target="_blank" rel="noopener">NASA Blue Marble / GIBS</a> · <a style="color:#a5c9de" href="https://geoservices.ign.fr/bdortho" target="_blank" rel="noopener">IGN Géoplateforme BD ORTHO</a>; <a style="color:#a5c9de" href="https://s2maps.eu/" target="_blank" rel="noopener">Sentinel-2 cloudless</a> by <a style="color:#a5c9de" href="https://maps.eox.at/" target="_blank" rel="noopener">EOX IT Services GmbH</a> (Contains modified Copernicus Sentinel data 2016, <a style="color:#a5c9de" href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>) · Not for real-world flight navigation or training</footer>
 <script src="runways.js?v=3.0.1"></script>
-<script src="geo.js?v=3.28.3"></script>
-<script src="world.js?v=3.28.3"></script>
+<script src="geo.js?v=3.29.0"></script>
+<script src="world.js?v=3.29.0"></script>
 <script>
 'use strict';
 const $=id=>document.getElementById(id), clamp=(n,a,b)=>Math.max(a,Math.min(b,n)), rad=Math.PI/180, nm=6076.12, wrap=a=>(a%360+360)%360, diff=(a,b)=>((a-b+540)%360)-180, mix=(a,b,t)=>a+(b-a)*t;
@@ -605,13 +605,19 @@ function townsFor(a,b){
 }
 function buildCoast(r,q){
  if(!r.a||!r.b)return
- const stops=townsFor(r.a,r.b)
+ let stops=townsFor(r.a,r.b)
+ const seas=geo?.oceanStops?.(r.a,r.b)||[]
+ if(seas.length){
+ const trip=routeInfo(r.a,r.b)
+ const rank=c=>c[5]??routeInfo(r.a,[null,null,c[1],c[2]]).distance/trip.distance
+ stops=[...stops,...seas].sort((a,b)=>rank(a)-rank(b))
+ }
  if(!stops.length)return
- q.stops=stops.map(([name,lat,lon,height],index)=>{
+ q.stops=stops.map(([name,lat,lon,height,water],index)=>{
  const at=.2+.6*(index+.5)/stops.length,offset=(index%2?1:-1)*(630+index%3*100)
  const x=q.ox+q.ux*q.length*at+q.uz*offset,z=q.oz+q.uz*q.length*at-q.ux*offset
  const [u,v]=geo.project(lat,lon,r.a)
- return {name,index,height:height||125,lat,lon,at,x,z,dx:x-u,dz:z-v}
+ return {name,index,water:!!water,height:height||125,lat,lon,at,x,z,dx:x-u,dz:z-v}
  })
 }
 function sceneryAt(r,x,z){
@@ -1004,8 +1010,10 @@ $('speedCue').hidden=!cue
 $('speedCue').classList.toggle('ready',ready)
 const local=sceneryAt(route,s.x,s.z),here=local.current,guide=departureGuide()
  const tag=$('placeTag')
- tag.hidden=!here
- if(here){
+ const ocean=here?.water?here.name:!route.short&&!s.ground&&geo?.seaAt?geo.seaAt(...geo.unproject(s.x,s.z,route.a)):''
+ tag.hidden=!here&&!ocean
+ if(ocean)tag.textContent='≈  '+ocean
+ else if(here){
  const dx=here.x-s.x,dz=here.z-s.z,side=dx*Math.cos(s.hdg*rad)-dz*Math.sin(s.hdg*rad)
  tag.textContent=(side<0?'◀  ':'')+here.name+(side>=0?'  ▶':'')+'   ·   '+(here.index+1)+' / '+route.short.stops.length
  }
@@ -1013,7 +1021,7 @@ const local=sceneryAt(route,s.x,s.z),here=local.current,guide=departureGuide()
 function drawAirportMap(){let m=$('airportMap'),g=m.getContext('2d'),[w,h]=resize(m);g.fillStyle='#101d27';g.fillRect(0,0,w,h);let {arrival,current,passed,along}=sceneryAt(route,s.x,s.z)
  if(current){
  const stops=route.short.stops,next=stops[passed]?.name||route.b[1]
- g.fillStyle='#97b9cc';g.font='11px system-ui';g.fillText('COASTAL ROUTE   '+passed+' / '+stops.length,12,20)
+ g.fillStyle='#97b9cc';g.font='11px system-ui';g.fillText('ROUTE   '+passed+' / '+stops.length,12,20)
  g.fillStyle='#f1faff';g.font='bold 16px system-ui';g.fillText(current.name,12,45)
  g.fillStyle='#8be9da';g.font='12px system-ui';g.fillText('Next  ·  '+(next===current.name?stops[passed+1]?.name||route.b[1]:next),12,67)
  for(let stop of stops){
@@ -1149,7 +1157,7 @@ function routeStatus(){
  }
  if(p.ui===p.done+'|'+p.stage+'|'+p.status)return 'preflight'
  p.ui=p.done+'|'+p.stage+'|'+p.status
- $('packRoute').textContent=route.a[0]+' → '+route.b[0]+'   /   '+(p.zones.length-2)+' intermediate cities'
+ $('packRoute').textContent=route.a[0]+' → '+route.b[0]+'   /   '+(p.zones.length-2)+' route segments'
  $('packTitle').textContent=partial?'Some detail is unavailable':retry?'Route download incomplete':p.stage
  $('packDetail').textContent=partial?p.miss+' image tiles and '+p.featureMiss+' terrain, airport or building sources unavailable. Retry for full detail or fly with the available scenery.':retry?'Check your connection and retry before departure.':Math.floor(100*p.done/p.total)+'%   ·   '+p.ready+' / '+p.zones.length+' areas prepared'
  $('packProgress').style.width=100*p.done/p.total+'%'

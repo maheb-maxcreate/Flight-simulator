@@ -289,7 +289,11 @@ uniform float focal;
 varying vec2 tex;
 varying vec2 ground;
 varying float depth;
-void main(){vec3 d=pos-eye;d.y-=dot(d.xz,d.xz)/41804462.;float z=dot(d,forward);gl_Position=vec4(dot(d,right)*focal/aspect,dot(d,up)*focal,z*1.00002-4.0,z);ground=pos.xz;tex=uv;depth=z;}
+uniform float seaClock;
+uniform float marine;
+void main(){vec3 d=pos-eye;
+ if(marine>.5)d.y+=2.2*sin(dot(pos.xz,vec2(.002,.004))+seaClock*.85)+1.3*cos(dot(pos.xz,vec2(.006,-.003))-seaClock*1.1);
+ d.y-=dot(d.xz,d.xz)/41804462.;float z=dot(d,forward);gl_Position=vec4(dot(d,right)*focal/aspect,dot(d,up)*focal,z*1.00002-4.0,z);ground=pos.xz;tex=uv;depth=z;}
 `;
 const imageFrag=`
 precision highp float;
@@ -298,6 +302,8 @@ uniform sampler2D cityShade;
 uniform vec3 shadeArea;
 uniform vec3 trackAxis;
 uniform vec3 sector;
+uniform float seaClock;
+uniform float marine;
 uniform vec3 observer;
 uniform float dusk;
 uniform vec3 shadowPos;
@@ -330,7 +336,23 @@ void main(){
  float w=station-sector.y+84.*sin(across*.006)+30.*sin(across*.023);
  opacity=1.-smoothstep(-215.,215.,w);
  }
- vec3 rgb=texture2D(tile,tex,-.54).rgb;float lum=dot(rgb,vec3(.2126,.7152,.0722));rgb=mix(vec3(lum),rgb,1.15);
+ if(marine>.5){
+ vec2 uv=ground*.004;
+ vec2 wind=seaClock*vec2(.013,-.019);
+ vec2 drift=vec2(uv.x*.35+uv.y*.21,uv.y*.72-uv.x*.22);
+ float a=texture2D(tile,drift+wind).r;
+ float b=texture2D(tile,uv*vec2(.7,2.3)-wind).r;
+ float c=sin(dot(ground,vec2(.039,.083))+seaClock*1.65+5.*a);
+ vec3 N=normalize(vec3((a-.5)*.46+.05*c,1.,(b-.5)*.64+.08*c));
+ vec3 V=normalize(observer-vec3(ground.x,0.,ground.y));
+ float fresnel=pow(1.-clamp(dot(V,N),0.,1.),3.);
+ float glint=pow(max(dot(reflect(-V,N),normalize(vec3(.74,.42,.525))),0.),88.);
+ vec3 water=mix(vec3(.016,.145,.23),vec3(.036,.39,.47),.48*a+.34*b+.11*c);
+ water=mix(water,fog,.08+.62*fresnel)+vec3(1.,.89,.64)*glint;
+ water*=1.-.68*night-.23*storm;
+ gl_FragColor=vec4(mix(water,fog,smoothstep(1900.,sector.z>0.?9300.:52000.,distanceToEye)),opacity);return;
+ }
+ vec3 rgb=texture2D(tile,tex,-.78).rgb;float lum=dot(rgb,vec3(.2126,.7152,.0722));rgb=mix(vec3(lum),rgb,1.15);
  rgb=clamp((rgb-.4)*1.07+.376,0.,1.);
  if(shadeArea.z>0.&&night<.5){
  vec2 p=(ground-shadeArea.xy)*shadeArea.z+.5;
@@ -855,6 +877,7 @@ function ground(route,x,z,zone=route.relief){
  if(!edge)return q.base
  const stop=q.stops?.[idx-1],arrival=idx===(q.stops?.length||0)+1
  const [u,v]=stop?[x-stop.dx,z-stop.dz]:arrival?q.toReal(x,z):[x,z]
+ if(stop?.water)return q.base
  const elevation=geo.elevation(u,v,route.a)
  if(elevation==null)return q.base
  const ref=stop?geo.elevation(stop.x-stop.dx,stop.z-stop.dz,route.a):arrival?route.arrivalElevation:q.base
@@ -961,7 +984,7 @@ function create(canvas){
  const p=pixels[i],l=channel[i]
  if(!p||l<30||l>220||(i&1023)<1||(i&1023)>1022)continue
  const detail=4*l-channel[i-1024]-channel[i+1024]-channel[i-1]-channel[i+1]
- const adj=Math.min(12,Math.max(-12,detail*.135))|0
+ const adj=Math.min(15,Math.max(-15,detail*.19))|0
  if(adj)pixels[i]=0xff000000|clamp((p&255)+adj,0,255)|(clamp(((p>>8)&255)+adj,0,255)<<8)|(clamp(((p>>16)&255)+adj,0,255)<<16)
  }
  }
@@ -982,7 +1005,7 @@ function create(canvas){
  }
  function samplePhoto(data,x,y){
  const u=x|0,v=y|0,i=u+v*1024
- const a=(x-u)*256|0,b=(y-v)*256|0
+ const dx=x-u,dy=y-v,a=dx*(195+dx*(183-122*dx))|0,b=dy*(195+dy*(183-122*dy))|0
  return blendColor(blendColor(data[i],data[i+1],a),blendColor(data[i+1024],data[i+1025],a),b)
  }
  function rotorMesh(blades,rotors,s){
@@ -1073,6 +1096,24 @@ function create(canvas){
  return k
  }
  let shadeMask,underCity
+ function elevationGrid(job){
+ const q=job.route.short,step=160,rows=Math.ceil((q.length+12000)/step)
+ const field=new Float32Array(rows*81)
+ let max=0
+ for(let j=0;j<rows;j++){
+ const d=j*step-2800,zone=job.zones[q.region(d)]
+ if(!zone||zone.stop?.water)continue
+ for(let i=0;i<=80;i++){
+ const side=(i-40)*step
+ const x=q.ox+q.ux*d+q.uz*side,z=q.oz+q.uz*d-q.ux*side
+ const h=ground(job.route,x,z,zone)-q.base
+ const value=h*clamp((6400-Math.abs(side))/1200,0,1)*clamp(Math.min(j,rows-j-1)/6,0,1)
+ field[j*81+i]=value
+ max=Math.max(max,Math.abs(value))
+ }
+ }
+ if(max>18)job.relief={field,rows,step}
+ }
  function fastView(s,route,type,cam){
  const {eye,right,up,forward}=cam,q=route.short,atlas=pack.atlas
  if(!surface){
@@ -1299,6 +1340,24 @@ function create(canvas){
  }
  citySurface=false
  }
+ const relief=pack.relief
+ function ratio(x,y){
+ const a=40+x/relief.step,b=(y+2800)/relief.step
+ if(a<0||a>=80||b<0||b>=relief.rows-1)return 1
+ const u=a|0,v=b|0,i=v*81+u,dx=a-u,dy=b-v,h=relief.field
+ const land=(h[i]+dx*(h[i+1]-h[i]))*(1-dy)+(h[i+81]+dx*(h[i+82]-h[i+81]))*dy
+ return 1-clamp(land/Math.max(300,H),-.3,.36)
+ }
+ const seas=neighborhood.filter(z=>z.stop?.water).map(z=>z.limits)
+ const drift=s.time*6,shimmer=s.time*11
+ function wave(x,y,fog){
+ const u=(x*.27+y*.12+drift)|0,v=(y*.52-x*.09-shimmer)|0
+ const a=pixels[(u&511)+((v&511)<<9)]
+ const b=pixels[((x*.067-drift)&511)+(((y*.13+drift)&511)<<9)]
+ const tint=clamp((a+b-160)*1.18,0,255)|0
+ const sea=blendColor(0xff462508,0xffa08832,tint)
+ return blendColor(sea,haze,Math.min(256,15+fog+(a>186&&b>142?65:0)))
+ }
  for(const zone of neighborhood)structuresFor(zone,'airport')
  for(let row=0;row<h;row++){
  const v=cy-row,dx=fx+ux*v,dy=fy+uy*v,dz=-forward[1]*f-up[1]*v
@@ -1307,7 +1366,7 @@ function create(canvas){
  skyLine(i,w,-cx,v,dz)
  continue
  }
- const block=Math.abs(right[1])<1e-7?w:24
+ const block=Math.abs(right[1])<1e-7?relief?32:w:24
  for(let col=0;col<w;col+=block){
  const u=col-cx,N=Math.min(w-col,block),den=dz-u*right[1]
  if(den<=H*f/25000){
@@ -1315,10 +1374,34 @@ function create(canvas){
  }
  const r=H/den,t=H/Math.max(.01,den-N*right[1])
  let x=X+(dx+rx*u)*r,y=Y+(dy+ry*u)*r
- const sx=(X+(dx+rx*(u+N))*t-x)/N,sy=(Y+(dy+ry*(u+N))*t-y)/N
+ let x2=X+(dx+rx*(u+N))*t,y2=Y+(dy+ry*(u+N))*t
+ if(relief){
+ const k=ratio(x,y),l=ratio(x2,y2)
+ x=X+(x-X)*k;y=Y+(y-Y)*k
+ x2=X+(x2-X)*l;y2=Y+(y2-Y)*l
+ }
+ const sx=(x2-x)/N,sy=(y2-y)/N
  const fog=clamp((r*f-900)*.013,0,256)|0
  if(fog===256){for(let j=i;j<i+N;j++)if(!Z[j])out[j]=haze;i+=N;continue}
  const end=i+N
+ if(seas.length){
+ const y1=y+sy*N
+ const crossing=seas.find(([lo,hi])=>Math.max(y,y1)>lo-260&&Math.min(y,y1)<hi+260)
+ if(crossing){
+ const [lo,hi]=crossing
+ for(let j=0;i<end;i++,j++){
+ if(Z[i])continue
+ const Xp=x+sx*j,Yp=y+sy*j
+ const edge=Math.min(Yp-lo,hi-Yp)
+ const water=wave(Xp,Yp,fog)
+ if(edge>250){out[i]=water;continue}
+ const U=512+Xp/unit,V=nearTop-Yp/unit,L=512+Xp/step,M=farTop-Yp/step
+ const land=U>=0&&U<1023&&V>=0&&V<nearEnd?samplePhoto(tex,U,V):L>=0&&L<1023&&M>=0&&M<farEnd?samplePhoto(far,L,M):haze
+ out[i]=blendColor(blendColor(land,haze,fog),water,clamp(128+edge*.51,0,256)|0)
+ }
+ continue
+ }
+ }
  const du=sx/unit,dv=-sy/unit
  let a=512+x/unit,b=nearTop-y/unit
  const a1=a+du*N,b1=b+dv*N
@@ -1488,7 +1571,13 @@ function create(canvas){
  if(n)gl.drawArrays(mode,start,n)
  }
  function disposeTile(v){if(v.buffer)gl.deleteBuffer(v.buffer);if(v.texture)gl.deleteTexture(v.texture)}
- function imageryMesh(entry,route,terrain){let geo=window.SkylineGeo,out=[],n=entry.packed?(entry.zoom===9?10:entry.zoom<15?12:entry.zoom===18?3:6):entry.span?58:entry.zoom<11?36:entry.zoom<14?26:12,lift=entry.span?-25:entry.packed&&entry.zoom===9?-95:entry.packed&&entry.zoom<15?-4:entry.zoom===18?.65+2:entry.zoom*.13;function point(u,v){let [lat,lon]=geo.tileGeo(entry.rawX+u*(entry.span||1),entry.y+v*(entry.span||1),entry.zoom),p=geo.project(lat,lon,route.a);if(entry.stop)p=[p[0]+entry.stop.dx,p[1]+entry.stop.dz];else if(entry.arrival)p=route.short.toLocal(...p);return[p[0],(entry.packed&&entry.zoom===9?route.short.base:terrain(p[0],p[1]))+lift-2,p[1],u,v]}const grid=Array.from({length:n+1},(_,i)=>Array.from({length:n+1},(_,j)=>point(i/n,j/n)));const section=entry.packed?pack.zones[entry.sectorId]:null
+ function imageryMesh(entry,route,terrain){let geo=window.SkylineGeo,out=[],n=entry.water?36:entry.packed?(entry.zoom===9?10:entry.zoom<15?16:entry.zoom===18?3:8):entry.span?58:entry.zoom<11?36:entry.zoom<14?26:12,lift=entry.span?-25:entry.packed&&entry.zoom===9?-95:entry.packed&&entry.zoom<15?-4:entry.zoom===18?.65+2:entry.zoom*.13;function point(u,v){
+ if(entry.water){
+ const q=route.short,[lo,hi]=pack.zones[entry.sectorId].limits
+ const d=lo-620+(hi-lo+1240)*v,side=(u-.5)*32000
+ return [q.ox+q.ux*d+q.uz*side,q.base-1,q.oz+q.uz*d-q.ux*side,u,v]
+ }
+ let [lat,lon]=geo.tileGeo(entry.rawX+u*(entry.span||1),entry.y+v*(entry.span||1),entry.zoom),p=geo.project(lat,lon,route.a);if(entry.stop)p=[p[0]+entry.stop.dx,p[1]+entry.stop.dz];else if(entry.arrival)p=route.short.toLocal(...p);return[p[0],(entry.packed&&entry.zoom===9?route.short.base:terrain(p[0],p[1]))+lift-2,p[1],u,v]}const grid=Array.from({length:n+1},(_,i)=>Array.from({length:n+1},(_,j)=>point(i/n,j/n)));const section=entry.packed?pack.zones[entry.sectorId]:null
  const along=p=>route.short.station(p[0],p[2])
  const fringe=[]
  function cut(poly,line,sign){
@@ -1724,6 +1813,11 @@ function create(canvas){
  byId.get(zoneId(p)).points.push(p)
  }
  for(const z of job.zones){
+ if(z.stop?.water){
+ z.top=14
+ z.tiles.push({water:true,zoom:14,id:'Ocean',sectorId:job.zones.indexOf(z),packed:true,texture:cloudTexture,shared:true,status:'ready'})
+ continue
+ }
  if(z.stop)z.points.push({lat:z.stop.lat,lon:z.stop.lon})
  if(!z.points.length)throw Error('Empty route segment')
  const seen=new Set()
@@ -2022,6 +2116,7 @@ function create(canvas){
  async function cities(){
  while(!job.cancelled&&index<job.zones.length){
  const z=job.zones[index++]
+ if(z.stop?.water){z.roads=z.buildings=0;job.done++;continue}
  const pos=z.stop?[z.stop.lat,z.stop.lon]:centers[z.name]
  if(blocks.has(z.name)&&!blocks.get(z.name).length&&!pendingBlocks.has(z.name))blocks.delete(z.name)
  footprints(z.name,pos[0],pos[1])
@@ -2067,6 +2162,10 @@ function create(canvas){
  if(i%6===5)await new Promise(r=>setTimeout(r,0))
  if(job.cancelled)return
  }
+ if(z.stop?.water){
+ z.streets=[];z.landmarks=[]
+ job.ready++;job.done++;continue
+ }
  const ends=z.stop?[]:[Number(z.arrival)]
  baking=z
  try{
@@ -2084,6 +2183,7 @@ function create(canvas){
  job.status=missing?'retry':job.miss||job.featureMiss?'partial':'ready'
  if(job.atlas&&job.chart){
  const {map,pen}=job.chart
+ elevationGrid(job)
  job.atlas.far=new Uint32Array(pen.getImageData(0,0,1024,map.height).data.buffer)
  const {unit,top,data,far}=job.atlas,{scale,origin}=job.chart
  for(let j=0;j<data.length;j++)if(!data[j]){
@@ -2149,6 +2249,8 @@ function create(canvas){
  if(base)layerMask?ready.push(underlay):ready.unshift(underlay)
  if(ready.length){gl.useProgram(imagery);for(let [n,v] of Object.entries(uniform))vec(imagery,n,v);for(let [n,v] of Object.entries(scalar))f(imagery,n,v);const q=route.short
  vec(imagery,'observer',uniform.eye)
+ f(imagery,'seaClock',s.time)
+ const openSea=!scene&&route.relief&&window.SkylineGeo.seaAt?.(route.relief.lat,route.relief.lon)&&!s.ground&&Math.min(Math.hypot(s.x,s.z),Math.hypot(s.x-route.x,s.z-route.z))>125000
  vec(imagery,'trackAxis',scene?[q.ux,q.uz,q.ox*q.ux+q.oz*q.uz]:[0,0,0])
  gl.uniform1i(u(imagery,'cityShade'),3)
  let bound=-2
@@ -2178,6 +2280,7 @@ function create(canvas){
  const id=scene?e.sectorId:-1
  if(bound!==id){
  const z=scene?pack.zones[id]:null,mask=z?.shade
+ f(imagery,'marine',e.water||openSea?1:0)
  vec(imagery,'sector',z?[...z.limits,1]:[0,0,0])
  vec(imagery,'shadeArea',mask?.area||[0,0,0])
  gl.activeTexture(gl.TEXTURE3);gl.bindTexture(gl.TEXTURE_2D,mask?.texture||cloudTexture)
@@ -2213,6 +2316,7 @@ function create(canvas){
  gl.stencilFunc(gl.GEQUAL,e.zoom,255)
  previous=e.zoom
  }
+ f(imagery,'marine',e.water?1:0)
  vec(imagery,'sector',[...pack.zones[e.sectorId].limits,2])
  tilePass(e,e.count,e.fringe)
  }
@@ -2689,14 +2793,18 @@ function monument(m,kind,x,y,z,h,code){
  if(route.relief?.stop===stop&&real.length>25)continue
  let count=0
  for(const obj of data){
- if(count>=320)break
+ if(count>=420)break
  const pts=obj.geometry.map(v=>{let [u,w]=window.SkylineGeo.project(v.lat,v.lon,route.a);return [u+stop.dx,w+stop.dz]})
  if(baking&&pts.some(([x,z])=>{const d=route.short.station(x,z);return d<baking.limits[0]+60||d>baking.limits[1]-60}))continue
  if(obj.tags.highway){
  for(let j=1;j<pts.length;j++){
  const [u,v]=pts[j-1],[a,b]=pts[j],length=Math.hypot(a-u,b-v)
  if(length<60||length>620)continue
- streets.push({x:u,z:v,y:terrain(u,v)+2,dx:(a-u)/length,dz:(b-v)/length,id:streets.length,length})
+ const y=terrain(u,v)+1.6,end=terrain(a,b)+1.6
+ const width=['motorway','trunk','primary'].includes(obj.tags.highway)?17:9
+ const wx=(b-v)*width/length,wz=(u-a)*width/length
+ m.quad([u+wx,y,v+wz],[a+wx,end,b+wz],[a-wx,end,b-wz],[u-wx,y,v-wz],[.265,.265,.257],1,[0,1,0])
+ streets.push({x:u,z:v,y:y+.6,dx:(a-u)/length,dz:(b-v)/length,id:streets.length,length})
  }
  continue
  }

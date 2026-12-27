@@ -74,6 +74,8 @@ async function main(){
  assert.match(report,/· 0 frames without zoom 16/)
  assert.ok(fps>=35,'Measured '+fps+' FPS, target 35 FPS')
  await require('./wing-view.cjs')(page)
+ await require('./crossing.cjs')(page,...(tablet?['SFO','HND','North Pacific Ocean']:['JFK','LHR','North Atlantic Ocean']))
+ assert.deepEqual(errors,[])
  }finally{await browser.close()}
 }
 main().catch(e=>{console.error(e);process.exitCode=1})

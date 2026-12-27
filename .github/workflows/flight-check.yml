@@ -32,6 +32,7 @@ jobs:
             departure.png
             arrival.png
             wing*.png
+            water*.png
           retention-days: 3
   ipad:
     runs-on: macos-15
