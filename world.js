@@ -1711,6 +1711,9 @@ function create(canvas){
  if(typeof setTimeout==='function')timer=setTimeout(im.onerror,9500)
  im.src=e.url}}
  let tileRoute=null,refreshAt=0
+ function canadianArea(lat,lon){
+ return lat>49&&lat<50&&lon> -124&&lon< -122||lat>43.3&&lat<44.5&&lon> -80.3&&lon< -78.9
+ }
  function updateTiles(s,route,terrain){
  const geo=window.SkylineGeo
  if(!geo)return []
@@ -1724,7 +1727,7 @@ function create(canvas){
  function zone(p){return p.stop?.name??String(p.arrival)}
  function detail(p){
  const fr=p.lat>48&&p.lat<49.6&&p.lon>1&&p.lon<3.7
- const us=p.lat>=24&&p.lat<=50&&p.lon>=-125&&p.lon<=-66
+ const us=p.lat>=24&&p.lat<=50&&p.lon>=-125&&p.lon<=-66&&!canadianArea(p.lat,p.lon)
  return agl>16000?13:agl>6500?14:Math.min(agl>2500?15:17,fr?17:us?16:14)
  }
  const top=detail(here),[px,py]=geo.mercator(here.lat,here.lon,top)
@@ -1744,7 +1747,7 @@ function create(canvas){
  let e=tileCache.get(k)
  if(!e){
  const [lat,lon]=geo.tileGeo(x+.5,y+.5,z)
- let src=geo.tileSource(lat,lon,z,x,y)
+ let src=canadianArea(lat,lon)?{id:'SENTINEL',url:satellite(z,x,y)}:geo.tileSource(lat,lon,z,x,y)
  if(lat>48&&lat<49.6&&lon>1&&lon<3.7&&z>=15)src={id:'IGN',url:'https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=ORTHOIMAGERY.ORTHOPHOTOS&STYLE=normal&FORMAT=image/jpeg&TILEMATRIXSET=PM&TILEMATRIX='+z+'&TILEROW='+y+'&TILECOL='+x}
  if(src.id==='SENTINEL'&&z>14)return
  e={...src,arrival:p.arrival,stop:p.stop,key:k,zoom:z,rawX,y,status:'queued',generation:tileGeneration}
@@ -1890,7 +1893,10 @@ function create(canvas){
  }
  return planPack(pack.route,keep,pack.chart)
  }
+ const regionalCities={Brussels:'BE',Antwerp:'BE',Toronto:'YYZ',Amsterdam:'AMS',Rotterdam:'AMS',Barcelona:'MAD',Tokyo:'HND',Osaka:'HND',Nagoya:'HND',Zurich:'ZRH',Amiens:'FR',Lille:'FR',Calais:'FR',Lyon:'FR',Strasbourg:'FR'}
  function airPhoto(code,x,y){
+ if(code==='BE')return {id:'Digitaal Vlaanderen OFW 2026',url:'https://geo.api.vlaanderen.be/OFW/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=ofw&STYLE=&FORMAT=image/png&TILEMATRIXSET=GoogleMapsVL&TILEMATRIX=16&TILEROW='+y+'&TILECOL='+x}
+ if(code==='FR')return {id:'IGN',url:'https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=ORTHOIMAGERY.ORTHOPHOTOS&STYLE=normal&FORMAT=image/jpeg&TILEMATRIXSET=PM&TILEMATRIX=16&TILEROW='+y+'&TILECOL='+x}
  if(code==='YYZ')return {id:'Ontario OIWMS',url:'https://ws.lioservices.lrc.gov.on.ca/arcgis2/rest/services/LIO_Imagery/Ontario_Imagery_Web_Map_Service/MapServer/tile/16/'+y+'/'+x}
  if(code==='ZRH')return {id:'© swisstopo',url:'https://wmts.geo.admin.ch/1.0.0/ch.swisstopo.swissimage/default/current/3857/16/'+x+'/'+y+'.jpeg'}
  if(code==='HND')return {id:'GSI Japan',url:'https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/16/'+x+'/'+y+'.jpg'}
@@ -1934,7 +1940,7 @@ function create(canvas){
  if(z.stop)z.points.push({lat:z.stop.lat,lon:z.stop.lon})
  if(!z.points.length)throw Error('Empty route segment')
  const seen=new Set()
- const airport=z.stop?null:(z.arrival?route.b:route.a)[0]
+ const airport=z.stop?regionalCities[z.stop.name]:(z.arrival?route.b:route.a)[0]
  const regional=!!airPhoto(airport,0,0)
  const canada=airport==='YYZ'||airport==='YVR'||['Toronto','Vancouver'].includes(z.stop?.name)
  function tile(zoom,x,y){
@@ -1954,7 +1960,7 @@ function create(canvas){
  let src=canada?{id:'SENTINEL'}:geo.tileSource(lat,lon,zoom,col,y)
  if(regional&&zoom===16)src={...airPhoto(airport,col,y),regional:true,optional:true}
  if(src.id==='SENTINEL')src.url=satellite(zoom,col,y)
- if(lat>48&&lat<49.6&&lon>1&&lon<3.7&&zoom>=15)src={id:'IGN',url:'https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=ORTHOIMAGERY.ORTHOPHOTOS&STYLE=normal&FORMAT=image/jpeg&TILEMATRIXSET=PM&TILEMATRIX='+zoom+'&TILEROW='+y+'&TILECOL='+col}
+ if(!regional&&lat>48&&lat<49.6&&lon>1&&lon<3.7&&zoom>=15)src={id:'IGN',url:'https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=ORTHOIMAGERY.ORTHOPHOTOS&STYLE=normal&FORMAT=image/jpeg&TILEMATRIXSET=PM&TILEMATRIX='+zoom+'&TILEROW='+y+'&TILECOL='+col}
  if(zoom===18){
  const ct=lat>40.995&&lat<42.025&&lon>-73.57&&lon< -71.836
  const ma=lat>41.92&&lat<42.87&&lon> -73.42&&lon< -70
@@ -1969,7 +1975,7 @@ function create(canvas){
  }
  for(const p of z.points){
  const {lat,lon}=p,us=lat>=24&&lat<=50&&lon>=-125&&lon<=-66,fr=lat>48&&lat<49.6&&lon>1&&lon<3.7
- const top=!canada&&(us||fr)?16:14
+ const top=!canada&&!regional&&(us||fr)?16:14
  z.top=top
  if(regional){
  const [x,y]=geo.mercator(lat,lon,16)

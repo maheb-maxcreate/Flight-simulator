@@ -33,10 +33,23 @@ sandbox.window.SkylineGeo.mappedFeatures=async(lat,lon)=>Array.from({length:380}
 
 const list=run('airports.map(a=>a[0])')
 const geo=sandbox.window.SkylineGeo
+const regionalStops=new Set(['Brussels','Antwerp','Toronto','Amsterdam','Rotterdam','Barcelona','Tokyo','Osaka','Nagoya','Zurich','Amiens','Lille','Calais','Lyon','Strasbourg'])
+const testedStops=new Set(),regionalRoutes=new Set()
 let count=0,checks=0,bad=0,ocean=0
 for(const type of run("Object.keys(aircrafts)"))for(const dep of list)for(const arr of list)if(dep!==arr){
 const p=run("select('"+dep+"','"+arr+"','"+type+"')")
 const q=p.route.short
+for(const z of p.zones){
+ if(z.stop?.water)continue
+ if(['Toronto','Vancouver','YYZ','YVR'].includes(z.name)){
+ assert(!z.tiles.some(t=>t.id==='USGS'||t.detailURL),z.name+' requested US imagery')
+ }
+ if(!z.stop||!regionalStops.has(z.name))continue
+ testedStops.add(z.name)
+ regionalRoutes.add(dep+'-'+arr)
+ assert(z.tiles.some(t=>t.zoom===16&&t.regional&&t.optional),z.name+' lacks a regional photo layer')
+ assert(z.tiles.some(t=>t.zoom===14&&!t.optional&&t.id==='SENTINEL'),z.name+' lacks fallback imagery')
+}
 let gap=0
 for(let j=0;j<=400;j++){
 const d=q.length*j/400,x=q.ox+q.ux*d,z=q.oz+q.uz*d
@@ -53,5 +66,6 @@ checks++
 if(gap){if(bad<15)console.log(dep,arr,gap);bad++}
 count++
 }
-console.log({count,checks,bad,ocean})
+assert.deepEqual(testedStops,regionalStops)
+console.log({count,checks,bad,ocean,regionalStops:testedStops.size,regionalRoutes:regionalRoutes.size})
 assert.equal(bad,0)
