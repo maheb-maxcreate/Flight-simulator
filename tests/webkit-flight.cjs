@@ -31,6 +31,7 @@ async function main(){
  assert.equal(await page.evaluate(()=>prepared.warmFrames),5)
  await page.locator('#shots').screenshot({path:'checkpoints.png'})
  const shots=page.locator('#shots button')
+ assert(await page.evaluate(()=>audit.gaps===0&&s.landed&&!s.ap&&!s.nav))
  assert.equal(await shots.count(),16)
  assert.equal(await shots.locator('canvas').count(),16)
  await shots.first().click()

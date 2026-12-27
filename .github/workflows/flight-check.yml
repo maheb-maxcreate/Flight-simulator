@@ -1,4 +1,4 @@
-name: JFK to Boston browser test
+name: JFK to Boston and London flight tests
 on:
   workflow_dispatch:
   push:
@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        profile: [desktop, tablet]
+        profile: [desktop, tablet, london-desktop, london-tablet]
     env:
       PROFILE: ${{ matrix.profile }}
     runs-on: ubuntu-latest
@@ -33,6 +33,10 @@ jobs:
             arrival.png
             wing*.png
             water*.png
+            atlantic*.png
+            approach.png
+            labrador.png
+            inset.png
           retention-days: 3
   ipad:
     runs-on: macos-15

@@ -97,7 +97,7 @@ body.flightLock{overflow:hidden}
 @media(max-width:700px){#shots{grid-template-columns:repeat(3,1fr)}}
 </style></head>
 <body>
-<header class="top"><div class="brand"><span class="mark">✈</span><div>SKYLINE FLIGHT<small>FLIGHT SIMULATOR · 3.29.1</small></div></div><nav class="nav" aria-label="Main navigation"><button data-page="flight" class="active">Flight deck</button><button data-page="planner">Free flight</button><button data-page="training">Flight academy</button><button data-page="keys">Controls</button></nav><span class="pill" id="topStatus">● READY TO FLY</span></header>
+<header class="top"><div class="brand"><span class="mark">✈</span><div>SKYLINE FLIGHT<small>FLIGHT SIMULATOR · 3.30.0</small></div></div><nav class="nav" aria-label="Main navigation"><button data-page="flight" class="active">Flight deck</button><button data-page="planner">Free flight</button><button data-page="training">Flight academy</button><button data-page="keys">Controls</button></nav><span class="pill" id="topStatus">● READY TO FLY</span></header>
 <main id="flight" class="shell">
 <section><div class="stage" id="stage"><div id="check" hidden><a href="./">Manual flight</a><strong id="checkTitle">JFK → BOS · Test replay</strong><div id="checkStats"></div><div id="shots" hidden></div></div><button id="exitStage" hidden>Exit fullscreen</button><div id="miniMap" hidden></div><div id="report" hidden role="dialog" aria-labelledby="reportTitle"><div class="eyebrow" id="reportTag"></div><h2 id="reportTitle"></h2><p id="reportBody"></p><p id="reportDetail"></p><button class="primary" id="reportGo"></button><button id="retrySchool">Retry</button><button id="backSchool">Academy</button></div>
 <div id="coach" hidden><button id="retryCoach">Retry</button><b id="coachText"></b><span id="coachData"></span><small id="coachPower"></small><div id="schoolPad"><button id="schoolAction">E Start</button><button data-hold="Digit9">9 −</button><button data-hold="Digit0">0 +</button><button id="schoolIdle">Idle</button><button data-hold="ArrowLeft">←</button><button data-hold="ArrowDown">↓ Up</button><button data-hold="ArrowUp">↑ Down</button><button data-hold="ArrowRight">→</button><button id="schoolPause">Pause</button></div><div class="progress"><i id="coachBar"></i></div></div>
@@ -118,8 +118,8 @@ body.flightLock{overflow:hidden}
 <section class="page" id="keys"><div class="eyebrow">Pilot reference</div><h1>Computer & mouse controls</h1><p class="pageintro">PC keyboard, mouse yoke and interactive cockpit. Hold flight controls for continuous input, then release to center. Press E to start, then B to release the parking brake. Hold 0 to accelerate. At the displayed speed hold ↓ or S to lift off. Press B again after touchdown to stop. Use 0 to increase throttle, 9 to decrease and E to start the engine.</p><div class="keys" id="keyList"></div><div class="panel" style="margin-top:14px"><h2 class="title">Mouse yoke</h2><p class="lesson">Drag in the cockpit to look around. Tap the labeled switches or drag the throttle lever up and down. Press M or select Mouse yoke to steer instead. Move left/right to bank, down to pitch up and up to pitch down. Scroll to adjust throttle. Press Esc or toggle Mouse yoke to release. Right-click the scenery to center your yoke. Keyboard inputs override the corresponding mouse axes.</p></div></section>
 <footer class="foot">SKYLINE FLIGHT · <a style="color:#a5c9de" href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md" target="_blank" rel="noopener">Mapzen/Terrarium elevation and source credits</a> · City and airport map features: <a style="color:#a5c9de" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a> · Regional imagery: NYS ITS Geospatial Services, CT ECO / UConn &amp; CT DEEP, RIGIS / RIDOT, MassGIS · Runways: OurAirports (public domain) · Imagery: <a style="color:#a5c9de" href="https://www.usgs.gov/programs/national-geospatial-program" target="_blank" rel="noopener">USGS National Geospatial Program</a> · <a style="color:#a5c9de" href="https://earthobservatory.nasa.gov/features/BlueMarble" target="_blank" rel="noopener">NASA Blue Marble / GIBS</a> · <a style="color:#a5c9de" href="https://geoservices.ign.fr/bdortho" target="_blank" rel="noopener">IGN Géoplateforme BD ORTHO</a>; <a style="color:#a5c9de" href="https://s2maps.eu/" target="_blank" rel="noopener">Sentinel-2 cloudless</a> by <a style="color:#a5c9de" href="https://maps.eox.at/" target="_blank" rel="noopener">EOX IT Services GmbH</a> (Contains modified Copernicus Sentinel data 2016, <a style="color:#a5c9de" href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>) · Not for real-world flight navigation or training</footer>
 <script src="runways.js?v=3.0.1"></script>
-<script src="geo.js?v=3.29.1"></script>
-<script src="world.js?v=3.29.1"></script>
+<script src="geo.js?v=3.30.0"></script>
+<script src="world.js?v=3.30.0"></script>
 <script>
 'use strict';
 const $=id=>document.getElementById(id), clamp=(n,a,b)=>Math.max(a,Math.min(b,n)), rad=Math.PI/180, nm=6076.12, wrap=a=>(a%360+360)%360, diff=(a,b)=>((a-b+540)%360)-180, mix=(a,b,t)=>a+(b-a)*t;
@@ -899,7 +899,7 @@ function positionGlobe(live,a,b){
  globe.getSource('path').setData({type:'Feature',properties:{},geometry:{type:'LineString',coordinates:points}})
  if(!live){
  flightLayer.remove()
- globe.fitBounds(points.reduce((box,p)=>box.extend(p),new window.mapKit.LngLatBounds()),{padding:40,duration:0,maxZoom:12,pitch:35})
+ globe.fitBounds(points.reduce((box,p)=>box.extend(p),new window.mapKit.LngLatBounds()),{padding:40,duration:0,maxZoom:12,pitch:49})
  return
  }
  globe.jumpTo({center:[where.lon,where.lat],zoom:14.8,pitch:62,bearing:s.hdg})
@@ -951,10 +951,11 @@ function startGlobe(lib){
  places:{type:'vector',url:'https://tiles.openfreemap.org/planet'},
  path:{type:'geojson',data:{type:'FeatureCollection',features:[]}}
  },
- ...(page==='planner'?{}:{terrain:{source:'dem',exaggeration:1.2}}),
+ terrain:{source:'dem',exaggeration:1.38},
  layers:[
  {id:'earth',type:'raster',source:'satellite'},
  {id:'photos',type:'raster',source:'ortho'},
+ {id:'relief',type:'hillshade',source:'dem',paint:{'hillshade-exaggeration':.38,'hillshade-shadow-color':'#132a3a','hillshade-highlight-color':'#fff3cb'}},
  {id:'course',type:'line',source:'path',paint:{'line-color':'#6cffff','line-width':2,'line-opacity':.85}},
  {id:'buildings',type:'fill-extrusion',source:'places','source-layer':'building',minzoom:13,paint:{
  'fill-extrusion-height':['coalesce',['get','render_height'],6],
@@ -1186,26 +1187,32 @@ function checkFlight(a){
  if(s.touchdown&&!s.brake)toggle('brake')
  step(.01);a.tick+=.25
  const here=window.SkylineWorld.locationAt(route,s)
- if(!s.ground&&!a.seen.has(here.stop?.name||(here.arrival?'BOS':'JFK')))break
+ if(!s.ground&&!a.seen.has(here.stop?'stop'+here.stop.index:here.arrival?'in':'out'))break
  }
  render()
  const loc=window.SkylineWorld.locationAt(route,s)
  const z=prepared.byId.get(loc.stop?'stop'+loc.stop.index:loc.arrival?'in':'out')
- const [x,y]=geo.mercator(loc.lat,loc.lon,16)
- if(!z.tiles.some(e=>e.zoom===16&&e.rawX===Math.floor(x)&&e.y===Math.floor(y)&&e.texture&&e.buffer))a.gaps++
+ const [x,y]=geo.mercator(loc.lat,loc.lon,z.top)
+ const covered=z.tiles.some(e=>e.texture&&e.buffer&&(z.stop?.water?e.water&&e.count:e.zoom===z.top&&e.rawX===Math.floor(x)&&e.y===Math.floor(y)))
+ if(!covered)a.gaps++
+ if(z.stop?.water){
+ a.waterFrames=(a.waterFrames||0)+1
+ if(z.name==='North Atlantic Ocean')a.atlantic=(a.atlantic||0)+1
+ }
  a.frames++
  const now=performance.now()
  if(a.lastFrame!=null){
  const delta=now-a.lastFrame
  ;(a.intervals??=[]).push(delta)
- const phase=s.ground?s.touchdown?'Rollout':'Takeoff':z.stop?'Cities':z.arrival?'Approach':'Climb'
+ const phase=s.ground?s.touchdown?'Rollout':'Takeoff':z.stop?.water?'Ocean':z.stop?'Cities':z.arrival?'Approach':'Climb'
  const stats=(a.phases??={})[phase]??={frames:0,ms:0}
  stats.frames++;stats.ms+=delta
  }
  a.lastFrame=now
  const name=s.landed?'Stopped':z.name
- if(!a.seen.has(name)&&(!s.ground||s.landed)){
- a.seen.add(name)
+ const id=s.landed?'stopped':z.key
+ if(!a.seen.has(id)&&(!s.ground||s.landed)){
+ a.seen.add(id)
  const c=document.createElement('canvas'),b=document.createElement('button')
  const g=c.getContext('2d',{willReadFrequently:true})
  function capture(){
@@ -1245,7 +1252,7 @@ function checkFlight(a){
  const dem=prepared.dem.filter(e=>e.error).length
  const airportsMissing=prepared.airports.filter(e=>e.status!=='ready').length
  $('check').hidden=false
- $('checkStats').textContent=[name,s.time.toFixed(1)+'s simulated',elapsed.toFixed(1)+'s elapsed',s.landed?s.landingGrade+' landing '+s.contact.rate+' ft/min':'',a.frames+' frames',a.finished?(a.frames>=elapsed*35?'Frame rate target met':'Below frame rate target'):'',webgl?.frameSource?.()?.id==='perspective'?'CPU 3D':prepared.atlas?.far?'WebGL · atlas ready':'WebGL · tiles',elapsed>0?(a.frames/elapsed).toFixed(1)+' FPS':'',a.timing,a.phasesText,a.gaps+' frames without zoom 16 under plane',prepared.queue.filter(t=>t.e.texture).length+' tiles ('+a.sources+')',prepared.queue.filter(t=>t.e.texture&&(t.e.optional||t.e.detailSource===t.e.id)).length+' enhanced tiles',prepared.zones.reduce((n,z)=>n+(z.buildings||0),0)+' building records',prepared.zones.reduce((n,z)=>n+(z.roads||0),0)+' streets',prepared.miss+' missing tiles',requests.length+' new resources',(a.retries||0)+' capture retries',(a.blank||0)+' failed captures',...new Set(requests.map(r=>new URL(r.name).hostname+(new URL(r.name).origin===location.origin?new URL(r.name).pathname:"")+" ("+r.initiatorType+")")),'Unavailable sets · '+dem+' elevation / '+airportsMissing+' airport / '+(prepared.featureMiss-dem-airportsMissing)+' building'].filter(Boolean).join(' · ')
+ $('checkStats').textContent=[name,s.time.toFixed(1)+'s simulated',elapsed.toFixed(1)+'s elapsed',s.landed?s.landingGrade+' landing '+s.contact.rate+' ft/min':'',a.frames+' frames',a.finished?(a.frames>=elapsed*35?'Frame rate target met':'Below frame rate target'):'',webgl?.frameSource?.()?.id==='perspective'?'CPU 3D':prepared.atlas?.far?'WebGL · atlas ready':'WebGL · tiles',elapsed>0?(a.frames/elapsed).toFixed(1)+' FPS':'',a.timing,a.phasesText,route.b[0]==='BOS'?a.gaps+' frames without zoom 16 under plane':a.gaps+' uncovered frames · '+(a.atlantic||0)+' Atlantic frames',prepared.queue.filter(t=>t.e.texture).length+' tiles ('+a.sources+')',prepared.queue.filter(t=>t.e.texture&&(t.e.optional||t.e.detailSource===t.e.id)).length+' enhanced tiles',prepared.zones.reduce((n,z)=>n+(z.buildings||0),0)+' building records',prepared.zones.reduce((n,z)=>n+(z.roads||0),0)+' streets',prepared.miss+' missing tiles',requests.length+' new resources',(a.retries||0)+' capture retries',(a.blank||0)+' failed captures',...new Set(requests.map(r=>new URL(r.name).hostname+(new URL(r.name).origin===location.origin?new URL(r.name).pathname:"")+" ("+r.initiatorType+")")),'Unavailable sets · '+dem+' elevation / '+airportsMissing+' airport / '+(prepared.featureMiss-dem-airportsMissing)+' building'].filter(Boolean).join(' · ')
 }
 function frame(now){let dt=clamp((now-last)/1000,0,.5);last=now;if(page==='flight'){
  let state=routeStatus()
@@ -1306,9 +1313,12 @@ function parisFlight(){
  cityView()
  }
  const displayType=typeof location==='undefined'?null:new URLSearchParams(location.search).get('aircraft')
- if(typeof location!=='undefined'&&new URLSearchParams(location.search).get('flightcheck')==='JFK-BOS'){
+ const checkRoute=typeof location==='undefined'?'':new URLSearchParams(location.search).get('flightcheck')
+ if(['JFK-BOS','JFK-LHR'].includes(checkRoute)){
+ const dest=checkRoute.slice(4)
+ $('checkTitle').textContent='JFK → '+dest+' · Test replay'
  performance.setResourceTimingBufferSize?.(6000)
- setup({dep:'JFK',arr:'BOS',aircraft:'trainer',weather:'clear',start:'ground',quick:true})
+ setup({dep:'JFK',arr:dest,aircraft:'trainer',weather:'clear',start:'ground',quick:true})
  endRamp()
  s.orbit=-.42;s.tilt=.5;s.chaseZoom=1.75
  audit={tick:0,frames:0,gaps:0,seen:new Set()}

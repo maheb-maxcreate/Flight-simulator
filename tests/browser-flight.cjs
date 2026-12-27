@@ -4,7 +4,7 @@ const fs=require('node:fs')
 async function main(){
  const browser=await chromium.launch({channel:'chrome',headless:true,args:['--enable-unsafe-swiftshader']})
  try{
- const tablet=process.env.PROFILE==='tablet'
+ const tablet=process.env.PROFILE.endsWith('tablet'),london=process.env.PROFILE.startsWith('london')
  const profile=tablet?'Chrome touch 1024 × 768 @2x':'Chrome desktop 1280 × 800'
  const page=await browser.newPage(tablet?{viewport:{width:1024,height:768},deviceScaleFactor:2,hasTouch:true,isMobile:true}:{viewport:{width:1280,height:800}})
  page.on('request',request=>{if(request.url().startsWith('https://maheb-maxcreate.github.io/'))console.log('Site request',request.resourceType(),new URL(request.url()).pathname)})
@@ -12,7 +12,7 @@ async function main(){
  const errors=[]
  page.on('pageerror',e=>{errors.push(e.message);console.error(e.message)})
  const version=fs.readFileSync('index.html','utf8').match(/FLIGHT SIMULATOR · ([\d.]+)/)[1]
- const url='https://maheb-maxcreate.github.io/Flight-simulator/?flightcheck=JFK-BOS&build='+version
+ const url='https://maheb-maxcreate.github.io/Flight-simulator/?flightcheck=JFK-'+(london?'LHR':'BOS')+'&build='+version
  for(let i=0;i<12;i++){
  await page.goto(url+'&check='+Date.now(),{waitUntil:'domcontentloaded'})
  if(await page.getByText('FLIGHT SIMULATOR · '+version).isVisible())break
@@ -40,6 +40,26 @@ async function main(){
  console.log('Checkpoints',await page.locator('#shots button').allTextContents())
  await page.locator('#shots').screenshot({path:'checkpoints.png'})
  const shots=page.locator('#shots button')
+ if(london){
+ const labels=await shots.allTextContents()
+ assert.deepEqual(labels.map(v=>v.split(' · ')[0]),['JFK','North Atlantic Ocean','Labrador Sea','North Atlantic Ocean','LHR','Stopped'])
+ const summary=await page.evaluate(()=>({frames:audit.frames,water:audit.waterFrames,atlantic:audit.atlantic,stopped:s.landed,ap:s.ap,nav:s.nav,elapsed:s.time,route:route.b[0],missing:audit.gaps}))
+ console.log('London complete',summary)
+ assert(summary.water>=summary.atlantic&&summary.atlantic>0&&summary.stopped&&!summary.ap&&!summary.nav&&summary.elapsed<130&&summary.route==='LHR'&&!summary.missing)
+ assert.match(report,/Stopped .*landing/)
+ assert.match(report,/· 0 missing tiles · 0 new resources/)
+ assert.match(report,/· 0 failed captures/)
+ assert.match(report,/0 elevation . 0 airport . 0 building/)
+ assert.deepEqual(errors,[])
+ for(const [i,name] of ['departure','atlantic','labrador','atlanticEast','approach','arrival'].entries()){
+ const button=shots.nth(i)
+ await button.click()
+ await button.locator('canvas').screenshot({path:name+'.png'})
+ await button.click()
+ }
+ assert(Number(report.match(/([.\d]+) FPS/)?.[1])>=35)
+ return
+ }
  assert.equal(await shots.count(),16)
  assert.equal(await shots.locator('canvas').count(),16)
  await shots.first().click()
@@ -74,6 +94,7 @@ async function main(){
  assert.match(report,/· 0 missing tiles · 0 new resources/)
  assert.match(report,/· 0 frames without zoom 16/)
  assert.ok(fps>=35,'Measured '+fps+' FPS, target 35 FPS')
+ await page.locator('#routeBackup').screenshot({path:'inset.png'})
  await require('./wing-view.cjs')(page)
  await require('./crossing.cjs')(page,...(tablet?['SFO','HND','North Pacific Ocean']:['JFK','LHR','North Atlantic Ocean']))
  assert.equal(await page.locator('.brand small').textContent(),'FLIGHT SIMULATOR · '+version)
