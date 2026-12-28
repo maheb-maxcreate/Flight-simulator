@@ -951,9 +951,10 @@ function roof(m,pts,y,col){
 function create(canvas){
  const gl=canvas.getContext('webgl',{alpha:false,stencil:true,antialias:false,powerPreference:'high-performance',preserveDrawingBuffer:false});
  if(!gl)return null;
- const tablet=typeof navigator!=='undefined'&&navigator.maxTouchPoints>0&&typeof window!=='undefined'&&window.devicePixelRatio>=1.5
+ const touch=typeof window!=='undefined'&&(typeof navigator!=='undefined'&&navigator.maxTouchPoints>0||'ontouchstart' in window||window.matchMedia?.('(any-pointer: coarse)')?.matches)
  const debugGPU=gl.getExtension('WEBGL_debug_renderer_info')
  const slowGPU=!!(debugGPU&&/swiftshader|llvmpipe|software rasterizer|lavapipe|softpipe/i.test(gl.getParameter(debugGPU.UNMASKED_RENDERER_WEBGL)))
+ const tablet=typeof window!=='undefined'&&window.devicePixelRatio>=1.5&&(touch||slowGPU&&window.innerWidth<=1440)
  const software=slowGPU||typeof canvas.after==="function"&&(typeof navigator==='undefined'||!navigator.maxTouchPoints||!navigator.deviceMemory||navigator.deviceMemory>=4)
  let surface,planeCache={}
  function addStrip(job,z,img,x,y,a,b,c,d,e){
@@ -1166,7 +1167,7 @@ function create(canvas){
  if(den>-.035*f){for(let j=i;j<i+count;j++)if(!Z[j])out[j]=air;return}
  const scale=-89/den,x0=(eye[0]*.011+s.time*.22)+(forward[0]*f+up[0]*v+right[0]*u)*scale
  const y0=eye[2]*.011+(forward[2]*f+up[2]*v+right[2]*u)*scale
- if(tablet&&smoothed>29&&v>0&&i>=w&&((i/w)|0)%2===1&&count===w){
+ if(tablet&&smoothed>25&&v>0&&i>=w&&((i/w)|0)%2===1&&count===w){
  for(let j=i;j<i+count;j++)if(!Z[j])out[j]=Z[j-w]?air:out[j-w]
  return
  }
@@ -3529,13 +3530,13 @@ function monument(m,kind,x,y,z,h,code){
  if(pack.lag>=(tablet?5:3)||blockedFrame||warmup&&pack.lag>=3&&smoothed>62)pack.cpu=true
  }
  const fast=scene&&(slowGPU||pack.cpu)&&pack.atlas?.far&&!s.sharp&&camera===1&&['clear','crosswind'].includes(s.weather)
- if(fast&&!fastActive){fastScale=tablet&&smoothed>29?.85:1;fastChange=stamp+(tablet?120:330);fastSpare=fastOver=0}
- if(scene&&tablet&&s.ground&&s.time===0&&pack.warmFrames<=5&&smoothed>24)pack.calibrate=true
+ if(fast&&!fastActive){fastScale=tablet&&smoothed>28?.8:1;fastChange=stamp+(tablet?120:330);fastSpare=fastOver=0}
+ if(scene&&tablet&&s.ground&&s.time===0&&pack.warmFrames<=5&&(fast||smoothed>22))pack.calibrate=true
  fastActive=!!fast
  if(fast&&!s.paused){
  fastOver=smoothed>(tablet?24.5:26.5)?fastOver+1:0
  fastSpare=smoothed<20?fastSpare+1:0
- const floor=tablet&&smoothed>32?.68:.8
+ const floor=tablet&&smoothed>28?.68:.8
  if(stamp>=fastChange&&fastOver>=(tablet?3:4)&&fastScale>floor){
  fastScale=Math.max(floor,fastScale-(tablet&&smoothed>34?.16:.1))
  fastChange=stamp+(tablet?250:650);fastOver=0
