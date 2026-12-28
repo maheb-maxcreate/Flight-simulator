@@ -40,7 +40,7 @@ async function checks(){
  set src(url){
  requests++
  this.width=this.height=256
- if(outage==='all'||(outage==='detail'&&url.includes('/16/')))this.onerror()
+ if(outage==='all'||(outage==='detail'&&(url.includes('/16/')||url.includes('exportImage?')||url.includes('wms-r?'))))this.onerror()
  else this.onload()
  }
  }

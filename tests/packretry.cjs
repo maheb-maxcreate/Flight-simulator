@@ -17,13 +17,21 @@ for(let f of ['geo','world','runways'])vm.runInContext(fs.readFileSync(__dirname
 run("geo=window.SkylineGeo;webgl=window.SkylineWorld.create({getContext:()=>gl,clientWidth:900,clientHeight:500});function select(dep,arr,aircraft){setup({dep,arr,aircraft,start:'ground',weather:'clear',quick:true});endRamp();return webgl.preflight(route)}")
 async function test(){
 let outage='all'
-sandbox.Image=class{set src(url){requests++;this.width=this.height=256;if(outage==='all'||outage==='part'&&url.includes('/16/'))this.onerror();else this.onload()}}
+sandbox.Image=class{set src(url){requests++;this.width=this.height=256;if(outage==='primary'&&(url.includes('/16/')||url.includes('TILEMATRIX=16&'))||outage==='all'||outage==='part'&&(url.includes('/16/')||url.includes('exportImage?')||url.includes('wms-r?')))this.onerror();else this.onload()}}
 const wait=async(p)=>{const until=Date.now()+60000;while(p.status==="loading"){assert(Date.now()<until,"Scenery load timed out");await new Promise(r=>setTimeout(r,40))};console.log(outage,p.status,p.miss,p.featureMiss)}
 let p=run("select('LHR','CDG','b737')")
 run("routeStatus();s.engine=true;s.throttle=1;s.brake=false;step(.3)")
 assert.equal(run("s.time"),0)
 await wait(p);assert.equal(p.status,'retry')
 assert(run("routeStatus()==='preflight'&&$('packFly').hidden"))
+outage='primary'
+p=run("select('ORD','CDG','trainer')")
+await wait(p)
+assert.equal(p.status,'ready')
+assert(p.recoveries>0)
+assert(!p.substitutions)
+assert(p.queue.some(t=>t.e.id==='NAIP'&&t.e.texture))
+assert(p.queue.some(t=>t.e.id==='IGN'&&t.e.texture))
 outage='part'
 p=run("select('BOS','JFK','b737')")
 await wait(p);assert.equal(p.status,'partial')
