@@ -2199,6 +2199,17 @@ function create(canvas){
  if(job.cancelled)return
  img=await packedPhoto(e.url)
  }
+ if(!img&&!job.cancelled&&(e.id==='IGN'||e.id==='USGS')&&!(failures[e.id+'Backup']>=4)){
+ const step=40075016.68557849/65536
+ const box=[e.col-32768,32767-e.y,e.col-32767,32768-e.y].map(v=>(v*step).toFixed(3)).join(',')
+ const french=e.id==='IGN'
+ const url=french?'https://data.geopf.fr/wms-r?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&LAYERS=ORTHOIMAGERY.ORTHOPHOTOS&STYLES=&CRS=EPSG:3857&WIDTH=256&HEIGHT=256&FORMAT=image/jpeg&BBOX='+box:'https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPPlus/ImageServer/exportImage?bbox='+encodeURIComponent(box)+'&bboxSR=3857&imageSR=3857&size=256%2C256&format=jpg&f=image'
+ const alt=await packedPhoto(url)
+ if(alt?.width===256&&alt.height===256&&hasDetail(alt)){
+ img=alt
+ if(!french)e.id='NAIP'
+ }else failures[e.id+'Backup']=(failures[e.id+'Backup']||0)+1
+ }
  if(img)job.recoveries=(job.recoveries||0)+1
  }
  if(e.optional&&img&&!hasDetail(img))img=null
