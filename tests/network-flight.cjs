@@ -34,7 +34,7 @@ async function fly(page,id){
  const data=await page.evaluate(()=>{
  const a=audit,p=prepared,ms=a.lastFrame-a.start
  const phases=Object.fromEntries(Object.entries(a.phases).map(([name,t])=>[name,+(1000*t.frames/t.ms).toFixed(2)]))
- return {min60:+a.minimum60.toFixed(2),recoveries:p.recoveries||0,substitutions:p.substitutions||0,regional:p.queue.filter(t=>t.e.regional&&t.e.texture).length,landed:!!s.landed&&!s.crash,flightTime:+s.time.toFixed(2),elapsed:+(ms/1000).toFixed(2),frames:a.frames,fps:+(a.frames*1000/ms).toFixed(2),slowPercent:+(100*a.intervals.filter(t=>t>1000/35).length/a.intervals.length).toFixed(2),phases,rate:s.contact?.rate,missing:p.miss,features:p.featureMiss,gaps:a.gaps,requests:a.requests,blank:a.blank||0,unseen:p.zones.filter(z=>!a.seen.has(z.key)).map(z=>z.name),sources:a.sources,renderer:webgl.frameSource()?.id,tiles:p.queue.filter(t=>t.e.texture).length}
+ return {warmup:p.warmFrames,min60:+a.minimum60.toFixed(2),recoveries:p.recoveries||0,substitutions:p.substitutions||0,regional:p.queue.filter(t=>t.e.regional&&t.e.texture).length,landed:!!s.landed&&!s.crash,flightTime:+s.time.toFixed(2),elapsed:+(ms/1000).toFixed(2),frames:a.frames,fps:+(a.frames*1000/ms).toFixed(2),slowPercent:+(100*a.intervals.filter(t=>t>1000/35).length/a.intervals.length).toFixed(2),phases,rate:s.contact?.rate,missing:p.miss,features:p.featureMiss,gaps:a.gaps,requests:a.requests,blank:a.blank||0,unseen:p.zones.filter(z=>!a.seen.has(z.key)).map(z=>z.name),sources:a.sources,renderer:webgl.frameSource()?.id,tiles:p.queue.filter(t=>t.e.texture).length}
  })
  return {...data,errors}
 }

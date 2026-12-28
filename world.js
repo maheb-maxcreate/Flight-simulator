@@ -1166,6 +1166,10 @@ function create(canvas){
  if(den>-.035*f){for(let j=i;j<i+count;j++)if(!Z[j])out[j]=air;return}
  const scale=-89/den,x0=(eye[0]*.011+s.time*.22)+(forward[0]*f+up[0]*v+right[0]*u)*scale
  const y0=eye[2]*.011+(forward[2]*f+up[2]*v+right[2]*u)*scale
+ if(tablet&&smoothed>29&&v>0&&i>=w&&((i/w)|0)%2===1&&count===w){
+ for(let j=i;j<i+count;j++)if(!Z[j])out[j]=Z[j-w]?air:out[j-w]
+ return
+ }
  const gain=Math.min(1,(-den/f-.035)*5),stride=tablet&&smoothed>23?4:2
  for(let j=0;j<count;j+=stride){
  const x=x0+j*right[0]*scale,y=y0+j*right[2]*scale,a=Math.floor(x),b=Math.floor(y)
@@ -3519,23 +3523,25 @@ function monument(m,kind,x,y,z,h,code){
  }}
  lastDraw=s.paused?0:stamp
  if(scene&&pack.atlas?.far&&!s.sharp&&!s.paused&&camera===1){
- pack.lag=smoothed>(tablet?32:38)?(pack.lag||0)+1:0
- const warmup=pack.warmFrames>0&&pack.warmFrames<=5&&!pack.warmed
- if(warmup&&pack.warmFrames===5)pack.warmed=true
- if(pack.lag>=(tablet?9:3)||blockedFrame||warmup&&pack.lag>=3&&smoothed>62)pack.cpu=true
+ pack.lag=smoothed>(tablet?27:38)?(pack.lag||0)+1:0
+ const warmup=pack.warmFrames>0&&pack.warmFrames<=12&&!pack.warmed
+ if(warmup&&pack.warmFrames===12)pack.warmed=true
+ if(pack.lag>=(tablet?5:3)||blockedFrame||warmup&&pack.lag>=3&&smoothed>62)pack.cpu=true
  }
  const fast=scene&&(slowGPU||pack.cpu)&&pack.atlas?.far&&!s.sharp&&camera===1&&['clear','crosswind'].includes(s.weather)
- if(fast&&!fastActive){fastScale=1;fastChange=stamp+330;fastSpare=fastOver=0}
+ if(fast&&!fastActive){fastScale=tablet&&smoothed>29?.85:1;fastChange=stamp+(tablet?120:330);fastSpare=fastOver=0}
+ if(scene&&tablet&&s.ground&&s.time===0&&pack.warmFrames<=5&&smoothed>24)pack.calibrate=true
  fastActive=!!fast
  if(fast&&!s.paused){
  fastOver=smoothed>(tablet?24.5:26.5)?fastOver+1:0
  fastSpare=smoothed<20?fastSpare+1:0
- if(stamp>=fastChange&&fastOver>=(tablet?3:4)&&fastScale>.8){
- fastScale=Math.max(.8,fastScale-.1)
- fastChange=stamp+(tablet?400:650);fastOver=0
- }else if(stamp>=fastChange&&fastSpare>85&&fastScale<1){
+ const floor=tablet&&smoothed>32?.68:.8
+ if(stamp>=fastChange&&fastOver>=(tablet?3:4)&&fastScale>floor){
+ fastScale=Math.max(floor,fastScale-(tablet&&smoothed>34?.16:.1))
+ fastChange=stamp+(tablet?250:650);fastOver=0
+ }else if(stamp>=fastChange&&fastSpare>(fastScale<.8?24:85)&&fastScale<1){
  fastScale=Math.min(1,fastScale+.1)
- fastChange=stamp+2000;fastSpare=0
+ fastChange=stamp+(tablet?950:2000);fastSpare=0
  }
  }
  const w=canvas.clientWidth,h=canvas.clientHeight,d=fast?fastScale:s.sharp?Math.min(Math.max(window.devicePixelRatio||1,1.2),2,Math.max(1,2560/w)):Math.min(window.devicePixelRatio||1,1.6,Math.max(1,1700/w))*resolution;if(w<3||h<3)return;if(canvas.width!==Math.round(w*d)||canvas.height!==Math.round(h*d)){canvas.width=Math.round(w*d);canvas.height=Math.round(h*d)}gl.viewport(0,0,canvas.width,canvas.height);
