@@ -1166,8 +1166,8 @@ function create(canvas){
  if(den>-.035*f){for(let j=i;j<i+count;j++)if(!Z[j])out[j]=air;return}
  const scale=-89/den,x0=(eye[0]*.011+s.time*.22)+(forward[0]*f+up[0]*v+right[0]*u)*scale
  const y0=eye[2]*.011+(forward[2]*f+up[2]*v+right[2]*u)*scale
- const gain=Math.min(1,(-den/f-.035)*5)
- for(let j=0;j<count;j+=2){
+ const gain=Math.min(1,(-den/f-.035)*5),stride=tablet&&smoothed>23?4:2
+ for(let j=0;j<count;j+=stride){
  const x=x0+j*right[0]*scale,y=y0+j*right[2]*scale,a=Math.floor(x),b=Math.floor(y)
  const l=(b&511)*512,m=((b+1)&511)*512,r=a&511,t=(a+1)&511
  const d=x-a,e=y-b
@@ -1175,6 +1175,10 @@ function create(canvas){
  const cloudColor=blendColor(air,0xfff6f3ef,Math.max(0,Math.min(201,(noise-123)*4))*gain|0)
  if(!Z[i+j])out[i+j]=cloudColor
  if(j+1<count&&!Z[i+j+1])out[i+j+1]=cloudColor
+ if(stride===4){
+ if(j+2<count&&!Z[i+j+2])out[i+j+2]=cloudColor
+ if(j+3<count&&!Z[i+j+3])out[i+j+3]=cloudColor
+ }
  }
  }
  const temp=new Float64Array(12)
@@ -2178,6 +2182,20 @@ function create(canvas){
  }else failures.NAIP=(failures.NAIP||0)+1
  }
  if(!img)img=await packedPhoto(e.url)
+ if(!img&&!job.cancelled&&e.zoom===16&&!e.optional){
+ const [lat,lon]=window.SkylineGeo.tileGeo(e.col+.5,e.y+.5,16)
+ if(e.id==='USGS'&&lat>42.7&&lat<44&&lon> -79.5&&lon< -78.7){
+ const ontario=airPhoto('YYZ',e.col,e.y)
+ const photo=await packedPhoto(ontario.url)
+ if(photo&&hasDetail(photo)){img=photo;e.id=ontario.id}
+ }
+ if(!img&&!job.cancelled){
+ await new Promise(r=>setTimeout(r,350))
+ if(job.cancelled)return
+ img=await packedPhoto(e.url)
+ }
+ if(img)job.recoveries=(job.recoveries||0)+1
+ }
  if(e.optional&&img&&!hasDetail(img))img=null
  if(e.optional&&!img){failures[service]=(failures[service]||0)+1;return}
  if(e.optional)failures[service]=0
@@ -2194,7 +2212,7 @@ function create(canvas){
  }else if(e.id!=='SENTINEL'&&e.zoom<=14){
  img=await packedPhoto(satellite(e.zoom,e.col,e.y))
  if(img)e.id='SENTINEL'
- }else img=await packedPhoto(e.url)
+ }else if(e.zoom!==16)img=await packedPhoto(e.url)
  }
  if(job.cancelled)return
  if(!img&&e.zoom===16&&!e.optional){
@@ -2304,7 +2322,12 @@ function create(canvas){
  job.done++
  }
  }
- await Promise.all([...Array.from({length:6},()=>load(job.queue.length)),cities(),cities()])
+ async function photosByLevel(){
+ const detail=job.queue.findIndex(t=>t.e.zoom>=16)
+ if(detail>head)await Promise.all(Array.from({length:6},()=>load(detail)))
+ if(!job.cancelled)await Promise.all(Array.from({length:6},()=>load(job.queue.length)))
+ }
+ await Promise.all([photosByLevel(),cities(),cities()])
  if(job.cancelled)return
  job.stage='Blending aerial imagery'
  try{prepareTone(job)}catch{for(const e of job.detailTiles.values())delete e.tone}
@@ -3480,9 +3503,9 @@ function monument(m,kind,x,y,z,h,code){
  if(!s.paused&&lastDraw&&stamp>lastDraw){smoothed=.85*smoothed+.15*Math.min(250,stamp-lastDraw)
  if(tablet){
  headroom=smoothed<20?headroom+1:0
- if(stamp>=resizeAt&&(smoothed>26||headroom>90)){
+ if(stamp>=resizeAt&&(smoothed>24.5||headroom>90)){
  const cap=Math.min(1.6,Math.max(1,1700/canvas.clientWidth))
- resolution=clamp(resolution+(smoothed>26?-.125:.0625),1/cap,1)
+ resolution=clamp(resolution+(smoothed>24.5?-.125:.0625),1/cap,1)
  resizeAt=stamp+950;headroom=0
  }
  }else{
@@ -3505,11 +3528,11 @@ function monument(m,kind,x,y,z,h,code){
  if(fast&&!fastActive){fastScale=1;fastChange=stamp+330;fastSpare=fastOver=0}
  fastActive=!!fast
  if(fast&&!s.paused){
- fastOver=smoothed>26.5?fastOver+1:0
+ fastOver=smoothed>(tablet?24.5:26.5)?fastOver+1:0
  fastSpare=smoothed<20?fastSpare+1:0
- if(stamp>=fastChange&&fastOver>=4&&fastScale>.8){
+ if(stamp>=fastChange&&fastOver>=(tablet?3:4)&&fastScale>.8){
  fastScale=Math.max(.8,fastScale-.1)
- fastChange=stamp+650;fastOver=0
+ fastChange=stamp+(tablet?400:650);fastOver=0
  }else if(stamp>=fastChange&&fastSpare>85&&fastScale<1){
  fastScale=Math.min(1,fastScale+.1)
  fastChange=stamp+2000;fastSpare=0

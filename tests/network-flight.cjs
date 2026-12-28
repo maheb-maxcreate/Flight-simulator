@@ -5,7 +5,9 @@ const version=html.match(/FLIGHT SIMULATOR · ([\d.]+)/)[1]
 const codes=Array.from(html.split('const airports=[')[1].split('];')[0].matchAll(/\['([A-Z]{3})',/g),m=>m[1])
 const routes=codes.flatMap(dep=>codes.filter(arr=>arr!==dep).map(arr=>dep+'-'+arr))
 if(new Set(routes).size!==756)throw Error('Unexpected route count')
-const shard=Number(process.env.SHARD)
+const single=process.env.ROUTE
+if(single&&!routes.includes(single))throw Error('Unknown route')
+const shard=single?0:Number(process.env.SHARD)
 let root
 const file='flights-'+shard+'.jsonl'
 const sleep=ms=>new Promise(r=>setTimeout(r,ms))
@@ -32,7 +34,7 @@ async function fly(page,id){
  const data=await page.evaluate(()=>{
  const a=audit,p=prepared,ms=a.lastFrame-a.start
  const phases=Object.fromEntries(Object.entries(a.phases).map(([name,t])=>[name,+(1000*t.frames/t.ms).toFixed(2)]))
- return {substitutions:p.substitutions||0,regional:p.queue.filter(t=>t.e.regional&&t.e.texture).length,landed:!!s.landed&&!s.crash,flightTime:+s.time.toFixed(2),elapsed:+(ms/1000).toFixed(2),frames:a.frames,fps:+(a.frames*1000/ms).toFixed(2),slowPercent:+(100*a.intervals.filter(t=>t>1000/35).length/a.intervals.length).toFixed(2),phases,rate:s.contact?.rate,missing:p.miss,features:p.featureMiss,gaps:a.gaps,requests:a.requests,blank:a.blank||0,unseen:p.zones.filter(z=>!a.seen.has(z.key)).map(z=>z.name),sources:a.sources,renderer:webgl.frameSource()?.id,tiles:p.queue.filter(t=>t.e.texture).length}
+ return {min60:+a.minimum60.toFixed(2),recoveries:p.recoveries||0,substitutions:p.substitutions||0,regional:p.queue.filter(t=>t.e.regional&&t.e.texture).length,landed:!!s.landed&&!s.crash,flightTime:+s.time.toFixed(2),elapsed:+(ms/1000).toFixed(2),frames:a.frames,fps:+(a.frames*1000/ms).toFixed(2),slowPercent:+(100*a.intervals.filter(t=>t>1000/35).length/a.intervals.length).toFixed(2),phases,rate:s.contact?.rate,missing:p.miss,features:p.featureMiss,gaps:a.gaps,requests:a.requests,blank:a.blank||0,unseen:p.zones.filter(z=>!a.seen.has(z.key)).map(z=>z.name),sources:a.sources,renderer:webgl.frameSource()?.id,tiles:p.queue.filter(t=>t.e.texture).length}
  })
  return {...data,errors}
 }
@@ -47,25 +49,30 @@ async function main(){
  })
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve))
  root='http://127.0.0.1:'+server.address().port+'/'
- try{await Promise.all([worker(0),worker(1)])}finally{server.closeAllConnections();server.close()}
+ try{if(single)await worker(0);else await Promise.all([worker(0),worker(1)])}finally{server.closeAllConnections();server.close()}
 }
 async function worker(lane){
- const batch=routes.filter((id,i)=>i%40===shard*2+lane)
- if(batch.length<18||batch.length>19)throw Error('Invalid batch')
+ const batch=single?[single]:routes.filter((id,i)=>i%40===shard*2+lane)
+ if(!single&&(batch.length<18||batch.length>19))throw Error('Invalid batch')
  await sleep(600*shard+18000*lane)
- const browser=await chromium.launch({channel:'chrome',args:['--enable-unsafe-swiftshader']})
+ const browser=process.env.BROWSER==='webkit'?await require('playwright-core').webkit.launch({headless:false}):await chromium.launch({channel:'chrome',args:['--enable-unsafe-swiftshader']})
  const context=await browser.newContext({viewport:{width:1024,height:768},deviceScaleFactor:2,hasTouch:true,isMobile:true})
  try{
  for(const id of batch){
  let record
  for(let n=0;n<2;n++){
  const page=await context.newPage()
- try{record={id,...await fly(page,id)};break}
+ try{
+ record={id,...await fly(page,id)}
+ if(single)await page.locator('#shots').screenshot({path:'checkpoints.png',timeout:8000}).catch(e=>record.errors.push(e.message))
+ break
+ }
  catch(e){record={id,error:e.message.slice(0,200)};if(!n)await sleep(6000)}
  finally{await page.close().catch(()=>{})}
  }
  fs.appendFileSync(file,JSON.stringify(record)+'\n')
  console.log(JSON.stringify(record))
+ if(single&&(!record.landed||record.errors.length||record.gaps||record.blank||record.missing||record.substitutions||record.requests||record.unseen.length||record.fps<35||record.min60<35))process.exitCode=1
  }
  }finally{await browser.close()}
 }

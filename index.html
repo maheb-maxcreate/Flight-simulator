@@ -97,7 +97,7 @@ body.flightLock{overflow:hidden}
 @media(max-width:700px){#shots{grid-template-columns:repeat(3,1fr)}}
 </style></head>
 <body>
-<header class="top"><div class="brand"><span class="mark">✈</span><div>SKYLINE FLIGHT<small>FLIGHT SIMULATOR · 3.33.1</small></div></div><nav class="nav" aria-label="Main navigation"><button data-page="flight" class="active">Flight deck</button><button data-page="planner">Free flight</button><button data-page="training">Flight academy</button><button data-page="keys">Controls</button></nav><span class="pill" id="topStatus">● READY TO FLY</span></header>
+<header class="top"><div class="brand"><span class="mark">✈</span><div>SKYLINE FLIGHT<small>FLIGHT SIMULATOR · 3.33.2</small></div></div><nav class="nav" aria-label="Main navigation"><button data-page="flight" class="active">Flight deck</button><button data-page="planner">Free flight</button><button data-page="training">Flight academy</button><button data-page="keys">Controls</button></nav><span class="pill" id="topStatus">● READY TO FLY</span></header>
 <main id="flight" class="shell">
 <section><div class="stage" id="stage"><div id="check" hidden><a href="./">Manual flight</a><strong id="checkTitle">JFK → BOS · Test replay</strong><div id="checkStats"></div><div id="shots" hidden></div></div><button id="exitStage" hidden>Exit fullscreen</button><div id="miniMap" hidden></div><div id="report" hidden role="dialog" aria-labelledby="reportTitle"><div class="eyebrow" id="reportTag"></div><h2 id="reportTitle"></h2><p id="reportBody"></p><p id="reportDetail"></p><button class="primary" id="reportGo"></button><button id="retrySchool">Retry</button><button id="backSchool">Academy</button></div>
 <div id="coach" hidden><button id="retryCoach">Retry</button><b id="coachText"></b><span id="coachData"></span><small id="coachPower"></small><div id="schoolPad"><button id="schoolAction">E Start</button><button data-hold="Digit9">9 −</button><button data-hold="Digit0">0 +</button><button id="schoolIdle">Idle</button><button data-hold="ArrowLeft">←</button><button data-hold="ArrowDown">↓ Up</button><button data-hold="ArrowUp">↑ Down</button><button data-hold="ArrowRight">→</button><button id="schoolPause">Pause</button></div><div class="progress"><i id="coachBar"></i></div></div>
@@ -119,7 +119,7 @@ body.flightLock{overflow:hidden}
 <footer class="foot">SKYLINE FLIGHT · <a style="color:#a5c9de" href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md" target="_blank" rel="noopener">Mapzen/Terrarium elevation and source credits</a> · City and airport map features: <a style="color:#a5c9de" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a> · Regional aerial imagery reprojected and enhanced for the simulator · <a style="color:#a5c9de" href="https://www.pdok.nl/">Samenwerkingsverband Beeldmateriaal</a> and <a style="color:#a5c9de" href="https://pnoa.ign.es/">PNOA © IGN, scne.es</a> (<a style="color:#a5c9de" href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>) · <a style="color:#a5c9de" href="https://maps.gsi.go.jp/development/ichiran.html">GSI Japan 国土地理院</a> · © Data: swisstopo · Ontario Imagery Web Map Service © King’s Printer for Ontario · NYS ITS Geospatial Services, CT ECO / UConn &amp; CT DEEP, RIGIS / RIDOT, MassGIS · Runways: OurAirports (public domain) · Imagery: <a style="color:#a5c9de" href="https://www.usgs.gov/programs/national-geospatial-program" target="_blank" rel="noopener">USGS National Geospatial Program</a> · <a style="color:#a5c9de" href="https://earthobservatory.nasa.gov/features/BlueMarble" target="_blank" rel="noopener">NASA Blue Marble / GIBS</a> · <a style="color:#a5c9de" href="https://geoservices.ign.fr/bdortho" target="_blank" rel="noopener">IGN Géoplateforme BD ORTHO</a>; <a style="color:#a5c9de" href="https://s2maps.eu/" target="_blank" rel="noopener">Sentinel-2 cloudless</a> by <a style="color:#a5c9de" href="https://maps.eox.at/" target="_blank" rel="noopener">EOX IT Services GmbH</a> (Contains modified Copernicus Sentinel data 2016, <a style="color:#a5c9de" href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>) · Not for real-world flight navigation or training</footer>
 <script src="runways.js?v=3.0.1"></script>
 <script src="geo.js?v=3.30.2"></script>
-<script src="world.js?v=3.33.1"></script>
+<script src="world.js?v=3.33.2"></script>
 <script>
 'use strict';
 const $=id=>document.getElementById(id), clamp=(n,a,b)=>Math.max(a,Math.min(b,n)), rad=Math.PI/180, nm=6076.12, wrap=a=>(a%360+360)%360, diff=(a,b)=>((a-b+540)%360)-180, mix=(a,b,t)=>a+(b-a)*t;
@@ -1277,8 +1277,17 @@ function checkFlight(a){
  const elapsed=(performance.now()-a.start)/1000
  a.finished=s.landed||s.crash||s.time>=145||!webgl
  if(a.finished){
- const sorted=(a.intervals||[]).sort((x,y)=>x-y)
- if(sorted.length)a.timing='Median '+sorted[Math.floor(sorted.length*.5)].toFixed(1)+' ms · P95 '+sorted[Math.floor(sorted.length*.95)].toFixed(1)+' ms · '+(100*sorted.filter(t=>t>1000/35).length/sorted.length).toFixed(1)+'% of frames slower than 35 FPS'
+ const sorted=(a.intervals||[]).slice().sort((x,y)=>x-y)
+ if(sorted.length){
+ let sum=0,worst=Infinity
+ for(let i=0;i<sorted.length;i++){
+ sum+=a.intervals[i]
+ if(i>=60)sum-=a.intervals[i-60]
+ if(i>=59)worst=Math.min(worst,60000/sum)
+ }
+ a.minimum60=Number.isFinite(worst)?worst:0
+ a.timing='Median '+sorted[Math.floor(sorted.length*.5)].toFixed(1)+' ms · P95 '+sorted[Math.floor(sorted.length*.95)].toFixed(1)+' ms · '+(100*sorted.filter(t=>t>1000/35).length/sorted.length).toFixed(1)+'% of frames slower than 35 FPS · Lowest 60-frame average '+a.minimum60.toFixed(1)+' FPS'
+ }
  a.phasesText=Object.entries(a.phases||{}).map(([key,v])=>key+' '+(1000*v.frames/v.ms).toFixed(1)).join(' / ')
  $('checkTitle').textContent=s.landed?'Flight check complete':'Flight check interrupted'
  $('check').classList.toggle('finished',true)
@@ -1291,7 +1300,7 @@ function checkFlight(a){
  const dem=prepared.dem.filter(e=>e.error).length
  const airportsMissing=prepared.airports.filter(e=>e.status!=='ready').length
  $('check').hidden=false
- $('checkStats').textContent=[name,s.time.toFixed(1)+'s simulated',elapsed.toFixed(1)+'s elapsed',s.landed?s.landingGrade+' landing '+s.contact.rate+' ft/min':'',a.frames+' frames',a.finished?(a.frames>=elapsed*35?'Frame rate target met':'Below frame rate target'):'',webgl?.frameSource?.()?.id==='perspective'?'CPU 3D':prepared.atlas?.far?'WebGL · atlas ready':'WebGL · tiles',elapsed>0?(a.frames/elapsed).toFixed(1)+' FPS':'',a.timing,a.phasesText,route.a[0]==='JFK'&&route.b[0]==='BOS'?a.gaps+' frames without zoom 16 under plane':a.gaps+' uncovered frames · '+(a.atlantic||0)+' Atlantic frames',prepared.queue.filter(t=>t.e.texture).length+' tiles ('+a.sources+')',prepared.queue.filter(t=>t.e.texture&&(t.e.optional||t.e.detailSource===t.e.id)).length+' enhanced tiles',prepared.zones.reduce((n,z)=>n+(z.buildings||0),0)+' building records',prepared.zones.reduce((n,z)=>n+(z.roads||0),0)+' streets',prepared.zones.reduce((n,z)=>n+(z.trees||0),0)+' trees',prepared.miss+' missing tiles',requests.length+' new resources',prepared.substitutions?prepared.substitutions+' lower resolution replacements':'',(a.retries||0)+' capture retries',(a.blank||0)+' failed captures',...new Set(requests.map(r=>new URL(r.name).hostname+(new URL(r.name).origin===location.origin?new URL(r.name).pathname:"")+" ("+r.initiatorType+")")),'Unavailable sets · '+dem+' elevation / '+airportsMissing+' airport / '+(prepared.featureMiss-dem-airportsMissing)+' building'].filter(Boolean).join(' · ')
+ $('checkStats').textContent=[name,s.time.toFixed(1)+'s simulated',elapsed.toFixed(1)+'s elapsed',s.landed?s.landingGrade+' landing '+s.contact.rate+' ft/min':'',a.frames+' frames',a.finished?(a.minimum60>=35?'60-frame averages held at 35+ FPS':a.frames>=elapsed*35?'Average above 35 FPS with dips':'Below 35 FPS'):'',webgl?.frameSource?.()?.id==='perspective'?'CPU 3D':prepared.atlas?.far?'WebGL · atlas ready':'WebGL · tiles',elapsed>0?(a.frames/elapsed).toFixed(1)+' FPS':'',a.timing,a.phasesText,route.a[0]==='JFK'&&route.b[0]==='BOS'?a.gaps+' frames without zoom 16 under plane':a.gaps+' uncovered frames · '+(a.atlantic||0)+' Atlantic frames',prepared.queue.filter(t=>t.e.texture).length+' tiles ('+a.sources+')',prepared.queue.filter(t=>t.e.texture&&(t.e.optional||t.e.detailSource===t.e.id)).length+' enhanced tiles',prepared.zones.reduce((n,z)=>n+(z.buildings||0),0)+' building records',prepared.zones.reduce((n,z)=>n+(z.roads||0),0)+' streets',prepared.zones.reduce((n,z)=>n+(z.trees||0),0)+' trees',prepared.miss+' missing tiles',requests.length+' new resources',prepared.recoveries?prepared.recoveries+' full-detail recoveries':'',prepared.substitutions?prepared.substitutions+' lower resolution replacements':'',(a.retries||0)+' capture retries',(a.blank||0)+' failed captures',...new Set(requests.map(r=>new URL(r.name).hostname+(new URL(r.name).origin===location.origin?new URL(r.name).pathname:"")+" ("+r.initiatorType+")")),'Unavailable sets · '+dem+' elevation / '+airportsMissing+' airport / '+(prepared.featureMiss-dem-airportsMissing)+' building'].filter(Boolean).join(' · ')
 }
 function frame(now){let dt=clamp((now-last)/1000,0,.5);last=now;if(page==='flight'){
  let state=routeStatus()
