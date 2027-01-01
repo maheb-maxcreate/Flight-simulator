@@ -2336,9 +2336,12 @@ function create(canvas){
  footprints(z.name,pos[0],pos[1])
  await pendingBlocks.get(z.name)
  const items=blocks.get(z.name)||[]
- if(!z.stop&&geo.mappedFeatures){
+ const lowDetail=z.top===14&&!z.tiles.some(e=>e.regional)
+ if(geo.mappedFeatures&&(!z.stop||lowDetail)){
  const seen=new Set(),local=[],roads=[],wood=[]
- const positions=z.points.filter((p,i)=>i%14===0)
+ const interval=lowDetail?9:14
+ const positions=z.points.filter((p,i)=>i%interval===0&&(!z.stop||i<z.points.length-1))
+ const relocate=(x,y)=>z.stop?[x+z.stop.dx,y+z.stop.dz]:z.arrival?job.route.short.toLocal(x,y):[x,y]
  for(const p of positions){
  if(job.cancelled)return
  const surroundings=await geo.mappedFeatures(p.lat,p.lon,false,true).catch(()=>[])
@@ -2350,19 +2353,18 @@ function create(canvas){
  const id=item.id+':'+item.mid.join(',')
  if(seen.has(id))continue
  seen.add(id)
- let [x,y]=geo.project(...item.mid,job.route.a)
- if(z.arrival)[x,y]=job.route.short.toLocal(x,y)
+ const [x,y]=relocate(...geo.project(...item.mid,job.route.a))
  const station=job.route.short.station(x,y)
  if(station<z.limits[0]+120||station>z.limits[1]-120||job.route.runways.some(r=>geo.contains(r,x,y,350)))continue
- if(Math.hypot(pos[0]-item.mid[0],pos[1]-item.mid[1])<.011)continue
+ if(Math.hypot(pos[0]-item.mid[0],pos[1]-item.mid[1])<.011&&!item.tags.wood)continue
  const pts=item.geometry.map(v=>{
  const p=geo.project(v.lat,v.lon,job.route.a)
- return z.arrival?job.route.short.toLocal(...p):p
+ return relocate(...p)
  })
  if(item.tags.wood){wood.push(pts);continue}
  if(item.tags.highway){roads.push({pts,kind:item.tags.highway});continue}
  local.push({x,z:y,pts,height:clamp(item.tags.height*3.28,10,1250),base:(item.tags.base||0)*3.28})
- if(++used>=125)break
+ if(++used>=(z.stop?65:125))break
  }
  }
  z.suburbs=local;z.roadLines=roads;z.wood=wood
@@ -3067,7 +3069,7 @@ function monument(m,kind,x,y,z,h,code){
  for(const {pts,kind} of zone.roadLines){
  const major=['motorway','trunk','primary'].includes(kind)
  const radius=major?19:kind==='minor'?8:12
- for(let j=1;j<pts.length&&segments<650;j++){
+ for(let j=1;j<pts.length&&segments<(zone.stop?280:650);j++){
  const [x,z]=pts[j-1],[u,v]=pts[j],len=Math.hypot(u-x,v-z)
  if(len<16||len>1450||!safe(x,z)||!safe(u,v)||!safe((x+u)/2,(z+v)/2))continue
  const dx=(u-x)/len,dz=(v-z)/len
@@ -3087,7 +3089,7 @@ function monument(m,kind,x,y,z,h,code){
  for(const pts of zone.wood){
  const xs=pts.map(v=>v[0]),zs=pts.map(v=>v[1])
  const x0=Math.min(...xs),z0=Math.min(...zs),w=Math.max(...xs)-x0,h=Math.max(...zs)-z0
- for(let i=0;i<Math.min(120,w*h/480)&&count<320;i++){
+ for(let i=0;i<Math.min(120,w*h/480)&&count<(zone.stop?110:320);i++){
  const x=x0+w*random(x0,i),z=z0+h*random(z0,i+12)
  if(!safe(x,z))continue
  let inside=false
@@ -3160,7 +3162,7 @@ function monument(m,kind,x,y,z,h,code){
  const y=terrain(x,z)
  route.landmarks.push({x,z,y:y+height,label:name,code:'En route',stop})
  const data=footprints(name,lat,lon)
- if(route.relief?.stop===stop&&real.length>25)continue
+ if(!baking&&route.relief?.stop===stop&&real.length>25)continue
  let count=0
  for(const obj of data){
  if(count>=420)break
