@@ -12,7 +12,7 @@ function runwayData(origin,airport,routeBearing,model){let all=(window.SkylineRu
 function contains(r,x,z,margin=0){let dx=r.x2-r.x1,dz=r.z2-r.z1,len=Math.hypot(dx,dz);if(len<1)return false;let a=((x-r.x1)*dx+(z-r.z1)*dz)/len,b=((x-r.x1)*dz-(z-r.z1)*dx)/len;return a>=-margin&&a<=len+margin&&Math.abs(b)<=r.width/2+margin}
 function tileSource(lat,lon,z,x,y){let us=lat>=24&&lat<=50&&lon>=-125&&lon<=-66;if(us&&z<=16)return {id:'USGS',url:'https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/'+z+'/'+y+'/'+x};return {id:'SENTINEL',url:'https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/'+z+'/'+y+'/'+x+'.jpg'}}
 let demCache=new Map(),demQueue=[],demLoads=0,demKey='',revision=0,lastRevision=0;
-function warmElevation(points){
+function warmElevation(points,background=false){
  const required=new Map()
  demKey=''
  for(const p of points)for(const z of [9,12]){
@@ -20,12 +20,15 @@ function warmElevation(points){
  for(let i=Math.floor(u-margin);i<=Math.floor(u+margin);i++)for(let y=Math.floor(v-margin);y<=Math.floor(v+margin);y++){
  const x=((i%n)+n)%n,key=z+':'+x+':'+y
  let e=demCache.get(key)
+ if(background&&!e&&demCache.size>=100)continue
  if(!e||e.error){e={z,x,y,key};demCache.set(key,e);demQueue.push(e)}
  e.used=performance.now();required.set(key,e)
  }
  }
+ if(!background){
  demQueue=demQueue.filter(e=>{if(required.has(e.key))return true;demCache.delete(e.key);return false})
  for(const [key,e] of demCache)if(!required.has(key))demCache.delete(key)
+ }
  loadDem()
  return Array.from(required.values())
 }

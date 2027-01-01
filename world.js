@@ -2075,7 +2075,7 @@ function create(canvas){
  if(ri||ny)e.alternate='https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPPlus/ImageServer/exportImage'+params
  upgrades++
  }
- if(preview)return job
+ if(preview){job.samples=samples;return job}
  job.samples=samples
  job.stage='Checking satellite coverage'
  job.total=job.queue.length+job.zones.length*2+3
@@ -2458,7 +2458,7 @@ function create(canvas){
  const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms))
  async function worker(lane){
  while(!job.cancelled&&next<urls.length){
- if(!allowed()||lane>0&&smoothed>26){await wait(400);continue}
+ if(!allowed()||lane>0&&smoothed>26&&canvas.clientWidth>0){await wait(400);continue}
  const url=urls[next++]
  if(!reserve.has(url)&&!photos.get(url)?.image){
  if(url.includes('vlaanderen.be')||url.includes('lioservices')){
@@ -2482,7 +2482,28 @@ function create(canvas){
  if(done%4===0)await wait(15)
  }
  }
- Promise.all([worker(0),worker(1),worker(2)]).finally(()=>{if(warming===job)warming=null})
+ async function features(){
+ while(!job.cancelled&&!allowed())await wait(450)
+ if(job.cancelled)return
+ const geo=window.SkylineGeo
+ if(!pack||pack.status!=='loading')geo.warmElevation(plan.samples,true)
+ for(const airport of [route.a,route.b]){
+ if(job.cancelled)return
+ geo.airportFeatures(airport)
+ await wait(300)
+ }
+ for(const z of plan.zones){
+ if(z.stop?.water||blocks.get(z.name)?.length)continue
+ while(!job.cancelled&&!allowed())await wait(450)
+ if(job.cancelled)return
+ const pos=z.stop?[z.stop.lat,z.stop.lon]:centers[z.name]
+ if(!pos)continue
+ footprints(z.name,pos[0],pos[1])
+ await pendingBlocks.get(z.name)
+ await wait(200)
+ }
+ }
+ Promise.all([worker(0),worker(1),worker(2),features().catch(()=>{})]).finally(()=>{if(warming===job)warming=null})
  }
  function preflight(route){
  if(!route.short){clearPack();return null}

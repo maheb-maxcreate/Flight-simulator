@@ -67,9 +67,9 @@ async function plannerCheck(context,warm){
  const t=Date.now()
  await tab.click('#launch')
  await tab.waitForFunction(()=>prepared&&prepared.status!=='loading',null,{timeout:180000})
- const result=await tab.evaluate(()=>({ready:prepared.status,miss:prepared.miss,tiles:prepared.queue.length,rate:cruiseRate,dep:route.a[0],arr:route.b[0]}))
+ const result=await tab.evaluate(()=>({ready:prepared.status,features:prepared.featureMiss,miss:prepared.miss,tiles:prepared.queue.length,rate:cruiseRate,dep:route.a[0],arr:route.b[0]}))
  console.log('PLANNER',JSON.stringify({warm,ms:Date.now()-t,downloads,...result}))
- if(result.arr!=='LHR'||result.rate!==2||result.miss)throw Error('Planner validation failed')
+ if(result.ready==='retry'||result.arr!=='LHR'||result.rate!==2||result.miss)throw Error('Planner validation failed')
  }finally{await tab.close()}
 }
 async function worker(lane){
