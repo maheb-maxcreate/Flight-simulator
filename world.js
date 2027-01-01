@@ -32,7 +32,7 @@ void main(){
  float y=dot(d,up);
  gl_Position=vec4(x*focal/aspect,y*focal,z*1.00002-4.0,z);
  vpos=vertex;vn=normalV;color=rgb;material=mat;depth=z;
- gl_PointSize=clamp(2230.0/max(z,50.0),2.6,16.0);
+ gl_PointSize=clamp(3200.0/max(z,50.0),4.2,18.0);
 }`;
 const frag=`
 precision highp float;
@@ -96,8 +96,8 @@ vec3 pavement(){
  float crack=abs(seam+.63*(dust-.5)+.11*(grit-.5));
  base*=1.-.31*stripe(crack,.043,aa)*closeUp*smoothstep(.45,.74,patch);
  float aaZ=min(13.,aa*(1.+depth/max(5.,abs(eye.y-vpos.y))));
- float center=stripe(x,1.5,aa)*stripe(mod(z-410.,200.)-60.,60.,aaZ)*step(410.,d);
- float border=stripe(a-w+3.,1.55,aa);
+ float center=stripe(x,2.15,aa)*stripe(mod(z-410.,200.)-60.,60.,aaZ)*step(410.,d);
+ float border=stripe(a-w+3.,2.15,aa);
  float spacing=w/(w>88.?8.5:w>60.?6.5:4.5);
  float keys=stripe(mod(a-spacing*.35,spacing)-spacing*.5,spacing*.27,aa)*step(spacing*.38,a)*step(a,w-spacing*.55)*stripe(d-130.,75.,aaZ);
  float bars=stripe(a-min(w*.61,49.),10.,aa)*stripe(d-1000.,75.,aaZ);
@@ -169,7 +169,7 @@ void main(){
  }
  if(material>8.5){gl_FragColor=vec4(color,1.);return;}
  if(material>7.5){gl_FragColor=vec4(texture2D(panel,color.xy).rgb,1.);return;}
- if(material>5.5&&material<6.5){vec2 d=gl_PointCoord-0.5;float r=length(d)*2.0;if(r>1.0)discard;float a=(1.-corridor*smoothstep(6500.,10400.,length(vpos.xz-eye.xz)))*pow(1.-r,3.)*(.64+.36*night)*exp(-depth/(4200.+night*10000.));gl_FragColor=vec4(mix(vec3(1.0,.015,.045),vec3(1.0,.37,.40),pow(1.0-r,6.0)),a);return;}
+ if(material>5.5&&material<6.5){vec2 d=gl_PointCoord-0.5;float r=length(d)*2.0;if(r>1.0)discard;float a=(1.-corridor*smoothstep(6500.,10400.,length(vpos.xz-eye.xz)))*pow(1.-r,1.75)*(.95+.05*night)*exp(-depth/(9800.+night*10000.));gl_FragColor=vec4(mix(vec3(1.0,.015,.045),vec3(1.0,.37,.40),pow(1.0-r,6.0)),a);return;}
  vec3 c=color;
  float s=max(dot(normalize(vn),sun),0.0);
  if(material<.5){
@@ -355,7 +355,7 @@ void main(){
  water*=1.-.68*night-.23*storm;
  gl_FragColor=vec4(mix(water,fog,smoothstep(1900.,sector.z>0.?9300.:52000.,distanceToEye)),opacity);return;
  }
-  vec3 rgb=texture2D(tile,tex,-.62).rgb;
+  vec3 rgb=texture2D(tile,tex,-.74).rgb;
  if(distanceToEye>1650.){
  vec2 dx=vec2(.0039,0.),dy=dx.yx;
  vec3 blur=(texture2D(tile,tex+dx).rgb+texture2D(tile,tex-dx).rgb+texture2D(tile,tex+dy).rgb+texture2D(tile,tex-dy).rgb)*.25;
@@ -369,7 +369,7 @@ float lum=dot(rgb,vec3(.2126,.7152,.0722));rgb=mix(vec3(lum),rgb,1.15);
  float fade=1.-smoothstep(.43,.5,max(abs(p.x-.5),abs(p.y-.5)));
  rgb*=1.-mix(mask.r,mask.g,dusk)*fade*(1.-storm)*vec3(.38,.335,.26);
  }
- rgb*=mix(vec3(1.015,1.,.975),vec3(.13,.18,.28),night);rgb*=mix(vec3(1.),vec3(1.04,.74,.57),dusk);rgb*=(1.-storm*.23)*shade(ground);float fogAmount=1.-exp(-max(depth,0.)/visibility);if(sector.z>0.)fogAmount=mix(fogAmount,1.,smoothstep(6500.,10400.,distanceToEye));gl_FragColor=vec4(mix(rgb,fog,fogAmount),opacity);}
+ rgb*=mix(vec3(1.015,1.,.975),vec3(.13,.18,.28),night);rgb*=mix(vec3(1.),vec3(1.04,.74,.57),dusk);rgb*=(1.-storm*.23)*shade(ground);float fogAmount=1.-exp(-max(depth,0.)/(visibility*(1.18-.18*storm)));if(sector.z>0.)fogAmount=mix(fogAmount,1.,smoothstep(6500.,10400.,distanceToEye));gl_FragColor=vec4(mix(rgb,fog,fogAmount),opacity);}
 `;
 const skyvert=`attribute vec2 p;varying vec2 uv;void main(){uv=p;gl_Position=vec4(p,0.99999,1.);}`;
 const skyfrag=`
@@ -755,6 +755,25 @@ function airportMesh(mesh,lights,ax,az,bearing,seed){
  for(let i=0;i<9;i++){let pos=p(-2600+i*575,700,0);mesh.box(pos[0],0,pos[2],22,8,10,[.92,.89,.80],2);mesh.box(pos[0]+25,0,pos[2]+15,15,6,9,[.80,.65,.15],2)}
 }
 const photos=new Map()
+const reserve=new Map()
+let storedBytes=0,warming=null
+function cachePhoto(url,blob){
+ if(reserve.has(url)||!blob.size||blob.size>2500000||!blob.type.startsWith('image/'))return
+ while(storedBytes+blob.size>56*1024*1024||reserve.size>=1450){
+ const oldest=reserve.keys().next().value
+ storedBytes-=reserve.get(oldest).size
+ reserve.delete(oldest)
+ }
+ reserve.set(url,blob)
+ storedBytes+=blob.size
+}
+function cancelPrefetch(){
+ if(!warming)return
+ warming.cancelled=true
+ for(const request of warming.requests)request.abort()
+ warming=null
+}
+
 let sheet=null,building=null,photoRoute=null,photoKey='',photoRetry=0,photoFailed=false
 function locationAt(route,s){
  const geo=window.SkylineGeo,q=route.short,local=q?.stops?route.sceneryAt(route,s.x,s.z):null
@@ -813,6 +832,8 @@ function fetchPhoto(url,done){
  else item.wait.push(done)
  return
  }
+ const blob=reserve.get(url)
+ const local=blob?URL.createObjectURL(blob):null
  item={wait:[done]}
  photos.set(url,item)
  const im=new Image()
@@ -822,6 +843,15 @@ function fetchPhoto(url,done){
  finished=true
  if(timer)clearTimeout(timer)
  im.onload=im.onerror=null
+ if(local){
+ URL.revokeObjectURL(local)
+ if(!ok&&reserve.get(url)===blob){
+ reserve.delete(url);storedBytes-=blob.size
+ photos.delete(url)
+ for(const fn of item.wait.splice(0))fetchPhoto(url,fn)
+ return
+ }
+ }
  if(ok)item.image=im
  else photos.delete(url)
  for(const callback of item.wait.splice(0))callback(ok?im:null)
@@ -832,7 +862,7 @@ function fetchPhoto(url,done){
  im.onload=()=>finish(usablePhoto(im))
  im.onerror=()=>finish(false)
  if(typeof setTimeout==='function')timer=setTimeout(()=>finish(false),6500)
- im.src=url
+ im.src=local||url
 }
 function preparePhotos(route,s){
  const geo=window.SkylineGeo
@@ -1076,7 +1106,7 @@ function create(canvas){
  const track=side-Math.min(width*.43,34)+2.5
  const keys=side>spacing*.38&&side<width-spacing*.55&&(side-spacing*.35)%spacing<spacing*.54
  const bars=track>=0&&track<24&&track%8<5
- flags[j]=(Math.abs(side-width+3)<1.55?1:0)|(side<1.5?2:0)|(keys?4:0)|(Math.abs(side-Math.min(width*.61,49))<10?8:0)|(bars?(track<8?112:track<16?48:16):0)|(side%20<.125?128:0)
+ flags[j]=(Math.abs(side-width+3)<2.15?1:0)|(side<2.15?2:0)|(keys?4:0)|(Math.abs(side-Math.min(width*.61,49))<10?8:0)|(bars?(track<8?112:track<16?48:16):0)|(side%20<.125?128:0)
  wear[j]=Math.max(0,1-Math.abs(side-11)*.095)*(25+grit[(j>>1)&255]*1.7)
  slabs[j]=grit[(Math.floor(j/160)+12)&255]>>1
  }
@@ -1211,7 +1241,7 @@ function create(canvas){
  const flag=flags[q],seam=z>.0032&&((flag&128)||concrete&&j%88===0)
  const grain=grit[((q>>1)&255)+((j&255)<<8)]
  const tint=grain*gain+slabs[q]+haze-(seam?18:0)-wear[q]*rubber[j]
- out[i]=((flag&paint[j])?0xffccd6d9:base)+65793*(tint|0)
+ out[i]=((flag&paint[j])?0xffdbe4e8:base)+65793*(tint|0)
  }
  }
  function triangle(ax,ay,az,bx,by,bz,cx,cy,cz,color,mat){
@@ -1415,7 +1445,7 @@ function create(canvas){
  }
  const sx=(x2-x)/N,sy=(y2-y)/N
  const distance=r*f
- const fog=clamp((distance-2050)*.009+Math.max(0,distance-16200)*.006,0,256)|0
+ const fog=clamp((distance-2450)*.0078+Math.max(0,distance-16200)*.006,0,256)|0
  if(fog===256){for(let j=i;j<i+N;j++)if(!Z[j])out[j]=haze;i+=N;continue}
  const end=i+N
  if(seas.length){
@@ -1503,14 +1533,14 @@ function create(canvas){
  const lights=zone.mesh.lights?.cpu
  if(lights)for(let j=0;j<lights.length;j+=10){
  const x=lights[j]-eye[0],y=lights[j+1]-eye[1],z=lights[j+2]-eye[2],d=x*forward[0]+y*forward[1]+z*forward[2]
- if(d<=1||d>6000)continue
+ if(d<=1||d>10300)continue
  const u=Math.round(cx+(x*right[0]+y*right[1]+z*right[2])*f/d),v=Math.round(cy-(x*up[0]+y*up[1]+z*up[2])*f/d)
  if(u<1||v<1||u>=w-1||v>=h-1)continue
  const i=u+v*w
  if(1/d>=Z[i]){
- const glow=Math.min(166,44000/d)|0
+ const glow=Math.min(184,38+72000/d)|0
  for(const offset of [-1,1,-w,w])out[i+offset]=blendColor(out[i+offset],0xff3834ff,glow)
- if(d<320&&u>2&&u<w-3&&v>2&&v<h-3){
+ if(d<620&&u>2&&u<w-3&&v>2&&v<h-3){
  for(const offset of [-2,2,-2*w,2*w,w-1,w+1,-w-1,-w+1])out[i+offset]=blendColor(out[i+offset],0xff2020ff,65)
  }
  out[i]=0xff474aff
@@ -1842,7 +1872,7 @@ function create(canvas){
  const i=start-1024+x,p=pixels[i],v=row[mid+x]
  if(!p||!pixels[i-1]||!pixels[i+1]||!pixels[i-1024]||!pixels[i+1024])continue
  const d=4*v-row[mid+x-1]-row[mid+x+1]-row[prev+x]-row[k+x]
- const gain=clamp(Math.round(d*.145),-12,12)
+ const gain=clamp(Math.round(d*.17),-14,14)
  if(gain)pixels[i]=0xff000000|clamp((p&255)+gain,0,255)|(clamp(((p>>8)&255)+gain,0,255)<<8)|(clamp(((p>>16)&255)+gain,0,255)<<16)
  }
  }
@@ -1913,13 +1943,16 @@ function create(canvas){
  if(code==='AMS')return {id:'Beeldmateriaal CC BY',url:'https://service.pdok.nl/hwh/luchtfotorgb/wmts/v1_0/Actueel_ortho25/EPSG:3857/16/'+x+'/'+y+'.jpeg'}
  }
  let nextRegional=0
- function planPack(route,keep=new Map(),chart=prepChart(route)){
+ function planPack(route,keep=new Map(),chart=prepChart(route),preview=false){
+ if(!preview){
  clearPack()
  if(underlay){disposeTile(underlay);underlay=null}
  for(const t of tileCache.values())disposeTile(t)
  tileCache.clear();tileQueue=[];tileGeneration++;tileRoute=null;lastTileSet=[]
+ }
  const geo=window.SkylineGeo,q=route.short,stops=q.stops||[]
- const job=pack={route,chart,zones:[],tasks:[],done:0,stage:'Loading scenery',status:'loading',miss:0,featureMiss:0,ready:0}
+ const job={route,chart,zones:[],tasks:[],done:0,stage:'Loading scenery',status:'loading',miss:0,featureMiss:0,ready:0}
+ if(!preview)pack=job
  const samples=[],byId=new Map()
  function addZone(stop,arrival){
  const z={stop,arrival,limits:q.limits(job.zones.length),mesh:{},tiles:[],points:[],key:zoneId({stop,arrival}),name:stop?.name||(arrival?route.b[0]:route.a[0])}
@@ -1949,9 +1982,9 @@ function create(canvas){
  if(z.stop)z.points.push({lat:z.stop.lat,lon:z.stop.lon})
  if(!z.points.length)throw Error('Empty route segment')
  const seen=new Set()
- const airport=z.stop?regionalCities[z.stop.name]:(z.arrival?route.b:route.a)[0]
+ const airport=z.stop?z.stop.country==='FR'?'FR':z.stop.country==='JP'?'HND':z.stop.country==='ES'?'MAD':z.stop.country==='CH'?'ZRH':z.stop.country==='NL'?'AMS':regionalCities[z.stop.name]:(z.arrival?route.b:route.a)[0]
  const regional=!!airPhoto(airport,0,0)
- const canada=airport==='YYZ'||airport==='YVR'||['Toronto','Vancouver'].includes(z.stop?.name)
+ const canada=z.stop?.country==='CA'||airport==='YYZ'||airport==='YVR'||['Toronto','Vancouver'].includes(z.stop?.name)
  function tile(zoom,x,y){
  const id=[zoom,x,y].join('/'),n=2**zoom
  if(seen.has(id)||y<0||y>=n)return
@@ -2008,7 +2041,8 @@ function create(canvas){
  if(typeof window.fetch==='function'){
  for(const z of job.zones)for(const p of z.points){
  const [a,b]=geo.mercator(p.lat,p.lon,16)
- for(let j=Math.floor(b-.18);j<=Math.floor(b+.18);j++)for(let i=Math.floor(a-.18);i<=Math.floor(a+.18);i++)focus.add(i+'/'+j)
+ const margin=z.stop?.32:.26
+ for(let j=Math.floor(b-margin);j<=Math.floor(b+margin);j++)for(let i=Math.floor(a-margin);i<=Math.floor(a+margin);i++)focus.add(i+'/'+j)
  }
  }
  const assets=new Map()
@@ -2025,7 +2059,7 @@ function create(canvas){
  job.detailTiles.set(e.rawX+'/'+e.y,e)
  }
  let upgrades=0
- for(const {e} of job.queue)if(e.id==='USGS'&&e.zoom===16&&focus.has(e.rawX+'/'+e.y)&&upgrades<94){
+ for(const {e} of job.queue)if(e.id==='USGS'&&e.zoom===16&&focus.has(e.rawX+'/'+e.y)&&upgrades<110){
  const edge=20037508.342789244,span=edge*2/65536,x=e.col*span-edge,y=edge-e.y*span
  const box=[x,y-span,x+span,y].map(n=>n.toFixed(3)).join(',')
  const [lat,lon]=geo.tileGeo(e.col+.5,e.y+.5,16)
@@ -2041,6 +2075,7 @@ function create(canvas){
  if(ri||ny)e.alternate='https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPPlus/ImageServer/exportImage'+params
  upgrades++
  }
+ if(preview)return job
  job.samples=samples
  job.stage='Checking satellite coverage'
  job.total=job.queue.length+job.zones.length*2+3
@@ -2414,6 +2449,41 @@ function create(canvas){
  }
  job.stage='Route prepared';route.landmarks=[]
  }
+ function prefetch(route,allowed,notify){
+ cancelPrefetch()
+ const plan=planPack(route,new Map(),null,true)
+ const urls=[...new Set(plan.queue.map(({e})=>e.detailURL||e.url).filter(Boolean))]
+ const job=warming={requests:new Set(),cancelled:false}
+ let next=0,done=0,cached=0,regionalAt=0
+ const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms))
+ async function worker(lane){
+ while(!job.cancelled&&next<urls.length){
+ if(!allowed()||lane>0&&smoothed>26){await wait(400);continue}
+ const url=urls[next++]
+ if(!reserve.has(url)&&!photos.get(url)?.image){
+ if(url.includes('vlaanderen.be')||url.includes('lioservices')){
+ const now=performance.now(),at=Math.max(now,regionalAt)
+ regionalAt=at+190
+ if(at>now)await wait(at-now)
+ if(job.cancelled)return
+ }
+ const signal=new AbortController()
+ job.requests.add(signal)
+ const timer=setTimeout(()=>signal.abort(),8500)
+ try{
+ const response=await fetch(url,{credentials:'omit',priority:'low',signal:signal.signal})
+ if(response.ok&&!/no-store/i.test(response.headers.get('cache-control')||''))cachePhoto(url,await response.blob())
+ }catch{}finally{clearTimeout(timer);job.requests.delete(signal)}
+ }
+ if(job.cancelled)return
+ if(reserve.has(url)||photos.get(url)?.image)cached++
+ done++
+ if(done%8===0||done===urls.length)notify(done,urls.length,cached)
+ if(done%4===0)await wait(15)
+ }
+ }
+ Promise.all([worker(0),worker(1),worker(2)]).finally(()=>{if(warming===job)warming=null})
+ }
  function preflight(route){
  if(!route.short){clearPack();return null}
  if(pack?.route!==route)return planPack(route)
@@ -2614,7 +2684,14 @@ function create(canvas){
  }
  }
  }
- for(let x=-w;x<=w;x+=18)l.point(P(start,x,.77),C.red)
+ for(let x=-w;x<=w;x+=13)l.point(P(start,x,1.6),C.red)
+ if(len>3500){
+ for(let n=1;n<=10;n++){
+ const approach=start-dir*n*105
+ const span=n===5?46:10
+ for(let x=-span;x<=span;x+=span===46?11.5:10)l.point(P(approach,x,1.5),C.red)
+ }
+ }
  }
  }
  }
@@ -3670,7 +3747,7 @@ function monument(m,kind,x,y,z,h,code){
  context.putImageData(frame,0,0)
  return true
  }
- return {frameSource:()=>surface&&!surface.hidden?surface:canvas,render,copyFrame,controls,rampReady:true,preflight,clearPack,retryPack}
+ return {frameSource:()=>surface&&!surface.hidden?surface:canvas,render,copyFrame,controls,rampReady:true,prefetch,cancelPrefetch,preflight,clearPack,retryPack}
 }
 window.SkylineWorld={create,locationAt,ground,buildings,coverage(route,s){
  if(preparePhotos(route,s))return 'ready'

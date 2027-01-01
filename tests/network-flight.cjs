@@ -51,6 +51,27 @@ async function main(){
  root='http://127.0.0.1:'+server.address().port+'/'
  try{if(single)await worker(0);else await Promise.all([worker(0),worker(1)])}finally{server.closeAllConnections();server.close()}
 }
+async function plannerCheck(context,warm){
+ const tab=await context.newPage()
+ try{
+ await tab.goto(root+'?academy=1',{waitUntil:'domcontentloaded'})
+ await tab.click('[data-page=planner]')
+ await tab.selectOption('#arrival','LHR')
+ await tab.locator('#planRate').fill('2')
+ if(warm){
+ await tab.waitForFunction(()=>$('preloadStatus').textContent.includes('Checked'),null,{timeout:180000})
+ console.log(await tab.locator('#preloadStatus').innerText())
+ }
+ let downloads=0
+ tab.on('request',r=>{if(r.resourceType()==='image'&&r.url().startsWith('https:'))downloads++})
+ const t=Date.now()
+ await tab.click('#launch')
+ await tab.waitForFunction(()=>prepared&&prepared.status!=='loading',null,{timeout:180000})
+ const result=await tab.evaluate(()=>({ready:prepared.status,miss:prepared.miss,tiles:prepared.queue.length,rate:cruiseRate,dep:route.a[0],arr:route.b[0]}))
+ console.log('PLANNER',JSON.stringify({warm,ms:Date.now()-t,downloads,...result}))
+ if(result.arr!=='LHR'||result.rate!==2||result.miss)throw Error('Planner validation failed')
+ }finally{await tab.close()}
+}
 async function worker(lane){
  const batch=single?[single]:routes.filter((id,i)=>i%40===shard*2+lane)
  if(!single&&(batch.length<18||batch.length>19))throw Error('Invalid batch')
@@ -73,6 +94,12 @@ async function worker(lane){
  fs.appendFileSync(file,JSON.stringify(record)+'\n')
  console.log(JSON.stringify(record))
  if(single&&(!record.landed||record.errors.length||record.gaps||record.blank||record.missing||record.substitutions||record.requests||record.unseen.length||record.fps<35||record.min60<35))process.exitCode=1
+ }
+ if(single==='JFK-CDG'&&process.env.BROWSER==='chrome'){
+ for(const warm of [false,true]){
+ const isolated=await browser.newContext({viewport:{width:1024,height:768},deviceScaleFactor:2,hasTouch:true,isMobile:true})
+ try{await plannerCheck(isolated,warm)}finally{await isolated.close()}
+ }
  }
  }finally{await browser.close()}
 }
